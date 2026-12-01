@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - 2026-12-01
+
+- **Camera recognition** for the guided "add a camera" of the integration: new API `POST /api/cameras/probe` (`address`, `username`, `password`). Recognises Reolink cameras and recorders (model, channels, H.264 / H.265 stream path) and INSTAR cameras via their HTTP API, otherwise tries common RTSP paths (Tapo, Hikvision, Dahua, ...) with ffprobe. Reports a missing RTSP stream (e.g. RTSP switched off in Reolink cameras), a wrong login or an unreachable camera. Only the given host is contacted; passwords are never logged.
+
 ## 0.3.0 - 2026-11-25
 
 - **Cameras from Home Assistant**: new API `GET/POST /api/cameras`, `DELETE /api/cameras/{id}`. The integration takes over cameras from the Reolink integration, Generic camera, ring-mqtt and other RTSP cameras without entering them again. Stored in `/data/cameras.json`; the cameras restart internally when the list changes.

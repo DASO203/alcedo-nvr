@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import WSMsgType, web
 
+from .probe import ProbeError, probe_camera
 from .sources import instar_label
 
 if TYPE_CHECKING:
@@ -39,6 +40,7 @@ class Api:
         self._sockets: set[web.WebSocketResponse] = set()
         self._pending: set[asyncio.Task] = set()
         self._runners: list[web.AppRunner] = []
+        self._probe_lock = asyncio.Lock()
 
     # --------------------------------------------------------------- push
 
@@ -93,6 +95,7 @@ class Api:
         r.add_get(f"{prefix}/cameras", self.cameras_list)
         if prefix == "/api":
             r.add_post(f"{prefix}/cameras", self.cameras_add)
+            r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
             r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
@@ -257,6 +260,27 @@ class Api:
             _LOGGER.info("Cameras added from Home Assistant: %s", ", ".join(names))
             self.app.request_reload()
         return web.json_response({"added": names, "restarting": bool(added)})
+
+    async def cameras_probe(self, request: web.Request) -> web.Response:
+        """Body: {address, username, password} -> what camera this is (setup guide).
+
+        Only one probe runs at a time; it contacts nothing but the given host.
+        """
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("object required")
+            address = str(body.get("address") or "")
+            username = str(body.get("username") or "")
+            password = str(body.get("password") or "")
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        async with self._probe_lock:
+            try:
+                result = await probe_camera(self.app.session, address, username, password)
+            except ProbeError as err:
+                raise web.HTTPBadRequest(text=str(err)) from err
+        return web.json_response(result)
 
     async def camera_remove(self, request: web.Request) -> web.Response:
         cam = self._camera(request)

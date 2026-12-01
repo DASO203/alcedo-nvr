@@ -32,7 +32,9 @@ Cameras that already exist in Home Assistant do not have to be entered here agai
 
 Confirm under *Settings → Devices & services → Discovered*, or choose *Alcedo NVR → Configure → Take over cameras from Home Assistant*. Taken-over cameras are stored in `/data/cameras.json` (readable by the app only, part of the app backup) and appear in the log as `source=ha`. When cameras are added or removed, the app restarts its cameras internally for a few seconds. Remove them via *Configure → Remove taken-over cameras*.
 
-You can mix both ways: cameras in the options below **and** cameras taken over from Home Assistant.
+Cameras that are **not** in Home Assistant can be added with the guide of the integration (*Alcedo NVR → Configure → Add a camera manually*): enter name, address and login - the app recognises Reolink, INSTAR and other RTSP cameras itself and finds the stream path.
+
+You can mix all ways: cameras in the options below, cameras taken over from Home Assistant and cameras added with the guide.
 
 ## Camera configuration
 
