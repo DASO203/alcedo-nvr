@@ -113,12 +113,15 @@ class Api:
         # camera management: integration (API key) and web UI (HA ingress, admins)
         r.add_post(f"{prefix}/cameras", self.cameras_add)
         r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
+        r.add_get(f"{prefix}/cameras/offers", self.offers_list)
+        r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
         r.add_get(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_info)
         r.add_post(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_command)
         r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
         if prefix == "/api":
+            r.add_post(f"{prefix}/cameras/offers", self.offers_update)
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
 
@@ -548,6 +551,66 @@ class Api:
             except ProbeError as err:
                 raise web.HTTPBadRequest(text=str(err)) from err
         return web.json_response(result)
+
+    # --------------------------------------------------------------- cameras from HA
+
+    async def offers_update(self, request: web.Request) -> web.Response:
+        """Body: {"cameras": [{key, name, origin, address, camera}]} - from the integration."""
+        body = await self._body(request)
+        try:
+            count = self.app.offers.replace(body.get("cameras"))
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        _LOGGER.debug("Home Assistant offers %d camera(s)", count)
+        return web.json_response({"stored": count})
+
+    async def offers_list(self, request: web.Request) -> web.Response:
+        """Cameras in Home Assistant that Alcedo does not record yet (scan=1: ask again)."""
+        connected = bool(self._sockets)
+        if request.query.get("scan") == "1" and connected and self.app.offers.should_request_scan():
+            self.publish({"type": "scan_request"})
+        return web.json_response(
+            {
+                "connected": connected,
+                "updated": self.app.offers.updated,
+                "cameras": self.app.offers.public(),
+            }
+        )
+
+    async def offers_add(self, request: web.Request) -> web.Response:
+        """Body: {"keys": [...], "settings": {capture, record, detect, objects, ...}}."""
+        body = await self._body(request)
+        keys = body.get("keys")
+        if not isinstance(keys, list) or not keys:
+            raise web.HTTPBadRequest(text="keys: list required")
+        settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
+        allowed = ("capture", "record", "detect", "objects", "motion_sensitivity")
+        cams = []
+        for cam in self.app.offers.take([str(k) for k in keys]):
+            # Ring keeps on-demand recording and alarms from Home Assistant (battery)
+            keep = ("record", "detect") if cam.get("type") == "ring" else ()
+            cams.append(
+                {
+                    **cam,
+                    **{
+                        k: v
+                        for k, v in settings.items()
+                        if k in allowed and k not in keep and v is not None
+                    },
+                }
+            )
+        if not cams:
+            raise web.HTTPNotFound(text="these cameras are no longer offered - search again")
+        try:
+            taken = {c.name for c in self.app.cfg.cameras if c.source == "config"}
+            added = await asyncio.to_thread(self.app.managed.add, cams, taken)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        names = [c["name"] for c in added]
+        if added:
+            _LOGGER.info("Cameras taken over from Home Assistant: %s", ", ".join(names))
+            self.app.request_reload()
+        return web.json_response({"added": names, "restarting": bool(added)})
 
     async def camera_update(self, request: web.Request) -> web.Response:
         """Body: any of record, capture, detect, objects, motion_sensitivity."""

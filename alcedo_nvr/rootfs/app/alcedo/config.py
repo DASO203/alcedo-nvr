@@ -277,7 +277,7 @@ def parse_options(
             provider=data.get("llm_provider", "ollama"),
             url=str(data.get("llm_url", "")).rstrip("/"),
             model=data.get("llm_model", ""),
-            language=data.get("llm_language", "de"),
+            language=data.get("llm_language", "en"),
             prompt=data.get("llm_prompt", ""),
             frames=int(data.get("llm_frames", 2)),
             min_confidence=float(data.get("llm_min_confidence", 0.6)),

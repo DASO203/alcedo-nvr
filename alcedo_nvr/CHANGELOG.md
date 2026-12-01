@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-01
+
+- **Cameras from Home Assistant right in the web UI**: the "Add camera" guide lists the cameras Home Assistant knows (Reolink integration, Generic camera, ring-mqtt, ...) - tick them, choose what an alarm keeps, done. The live page shows "N cameras found in Home Assistant". The list comes from the Alcedo NVR integration (0.7.0); opening the guide asks it for a fresh scan. New API: `POST /api/cameras/offers` (integration), `GET /api/cameras/offers`, `POST /api/cameras/offers/add`. Logins stay inside the app and are never sent to the browser.
+- **The web UI is now English** (dates in en-GB format). The AI guide defaults to English rule presets and descriptions; new installs default `llm_language` to `en`.
+- Ring cameras taken over together with others keep on-demand recording and alarms from Home Assistant.
+
 ## 0.6.0 - 2026-12-01
 
 - **New web UI** in the Alcedo design: dark night-water background with the colours of the kingfisher logo (blue, turquoise, orange), the Alcedo logo, iOS-like large titles, sheets and - on phones - a tab bar at the bottom.

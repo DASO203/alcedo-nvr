@@ -34,6 +34,7 @@ from .media import (
     select_segments,
 )
 from .motion import MotionDetector
+from .offers import Offers
 from .ollama import PullJobs
 from .ptz import OrientationTracker, PtzController, controller_for
 from .settings import Settings
@@ -76,11 +77,13 @@ class AlcedoApp:
         managed: ManagedCameras | None = None,
         settings: Settings | None = None,
         pulls: PullJobs | None = None,
+        offers: Offers | None = None,
     ) -> None:
         self.cfg = cfg
         self.managed = managed or ManagedCameras()
         self.settings = settings or Settings()
         self.pulls = pulls or PullJobs()  # survives camera restarts
+        self.offers = offers or Offers()  # cameras found in Home Assistant
         self.live = LiveStreams()
         self.ptz: dict[str, PtzController] = {}
         self.trackers: dict[str, OrientationTracker] = {}
@@ -385,6 +388,7 @@ class AlcedoApp:
 async def main() -> None:
     settings = Settings()
     pulls = PullJobs()
+    offers = Offers()
     cfg = load_options(managed=ManagedCameras().load(), settings=settings.load())
     level = getattr(logging, cfg.log_level.upper(), logging.INFO)
     handler = logging.StreamHandler()
@@ -398,7 +402,7 @@ async def main() -> None:
     managed = ManagedCameras()
     while True:
         _LOGGER.info("Alcedo NVR %s starting with %d camera(s)", __version__, len(cfg.cameras))
-        app = AlcedoApp(cfg, managed, settings, pulls)
+        app = AlcedoApp(cfg, managed, settings, pulls, offers)
         await app.start()
         stopping = asyncio.ensure_future(stop.wait())
         reloading = asyncio.ensure_future(app.reload_requested.wait())

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -315,6 +315,9 @@
   .zone { padding: 11px 12px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(160, 205, 255, .04); cursor: pointer; display: grid; gap: 6px; }
   .zone.on { border-color: var(--orange); background: rgba(245, 130, 40, .1); }
   .zone input.nm { flex: 1; background: none; border: 0; color: var(--fg); font-weight: 650; font-size: 14px; outline: none; min-width: 0; }
+  .banner { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 16px; border-color: rgba(40, 190, 230, .35);
+    background: linear-gradient(135deg, rgba(18, 110, 200, .28), rgba(40, 190, 230, .12)); }
+  .banner .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); z-index: 99; padding: 12px 18px; border-radius: 16px;
     background: rgba(16, 32, 54, .92); border: 1px solid var(--stroke-hi); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
     font-size: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, .55); animation: rise .3s ease; max-width: calc(100vw - 32px); }
@@ -348,9 +351,9 @@
   <div class="status"><span class="chip" id="chip-disk">…</span><span class="chip" id="chip-ai">…</span></div>
   <nav class="tabs" id="tabs">
     <button data-view="live" class="on"><svg class="i"><use href="#i-live"/></svg>Live</button>
-    <button data-view="events"><svg class="i"><use href="#i-bell"/></svg>Ereignisse</button>
-    <button data-view="timeline"><svg class="i"><use href="#i-clock"/></svg>Verlauf</button>
-    <button data-view="settings"><svg class="i"><use href="#i-gear"/></svg>Einstellungen</button>
+    <button data-view="events"><svg class="i"><use href="#i-bell"/></svg>Events</button>
+    <button data-view="timeline"><svg class="i"><use href="#i-clock"/></svg>Timeline</button>
+    <button data-view="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
   </nav>
 </div>
 
@@ -358,50 +361,51 @@
   <section id="view-live">
     <div class="title"><div><h1>Live</h1><div class="sub" id="live-sub"></div></div>
       <div class="toolbar">
-        <div class="seg" id="live-mode"><button data-m="snap" class="on">Standbild</button><button data-m="live">Live</button></div>
-        <button class="btn icon" id="wall-btn" title="Live-Wand im Vollbild"><svg class="i"><use href="#i-grid"/></svg></button>
-        <button class="btn primary" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Kamera</button>
+        <div class="seg" id="live-mode"><button data-m="snap" class="on">Still</button><button data-m="live">Live</button></div>
+        <button class="btn icon" id="wall-btn" title="Live wall in full screen"><svg class="i"><use href="#i-grid"/></svg></button>
+        <button class="btn primary" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Camera</button>
       </div></div>
+    <div id="ha-banner"></div>
     <div class="grid" id="live-grid"></div>
-    <h2>Letzte Ereignisse <button class="btn s ghost" data-goto="events">Alle <svg class="i"><use href="#i-chev"/></svg></button></h2>
+    <h2>Latest events <button class="btn s ghost" data-goto="events">All <svg class="i"><use href="#i-chev"/></svg></button></h2>
     <div class="strip" id="live-events"></div>
   </section>
 
   <section id="view-events" hidden>
-    <div class="title"><div><h1>Ereignisse</h1><div class="sub">Von der lokalen KI geprüft</div></div>
-      <div class="seg" id="ev-filter"><button data-f="all" class="on">Alle</button><button data-f="c">Alarme</button><button data-f="r">Verworfen</button><button data-f="p">In Prüfung</button></div></div>
+    <div class="title"><div><h1>Events</h1><div class="sub">Reviewed by your local AI</div></div>
+      <div class="seg" id="ev-filter"><button data-f="all" class="on">All</button><button data-f="c">Alarms</button><button data-f="r">Dismissed</button><button data-f="p">Reviewing</button></div></div>
     <div class="grid" id="ev-grid"></div>
   </section>
 
   <section id="view-timeline" hidden>
-    <div class="title"><div><h1>Verlauf</h1><div class="sub">Tippe in eine Zeile, um die Aufnahme ab dieser Zeit zu sehen</div></div></div>
+    <div class="title"><div><h1>Timeline</h1><div class="sub">Tap a row to watch the recording from that time</div></div></div>
     <div class="tl-bar">
       <button class="btn icon" id="tl-prev"><svg class="i"><use href="#i-left"/></svg></button>
       <input type="date" id="tl-day">
       <button class="btn icon" id="tl-next"><svg class="i"><use href="#i-right"/></svg></button>
-      <button class="btn s" id="tl-today">Heute</button>
-      <div class="legend"><span><i style="background:var(--orange)"></i>Alarm</span><span><i style="background:rgba(160,205,255,.4)"></i>verworfen</span>
-        <span><i style="background:var(--teal)"></i>in Prüfung</span><span><i style="background:var(--grad)"></i>Aufnahme</span></div>
+      <button class="btn s" id="tl-today">Today</button>
+      <div class="legend"><span><i style="background:var(--orange)"></i>Alarm</span><span><i style="background:rgba(160,205,255,.4)"></i>dismissed</span>
+        <span><i style="background:var(--teal)"></i>reviewing</span><span><i style="background:var(--grad)"></i>recording</span></div>
     </div>
     <div class="glass tl" id="tl"></div>
     <div class="glass player" id="tl-player" hidden><video id="tl-video" controls playsinline></video><div class="cap" id="tl-cap"></div></div>
   </section>
 
   <section id="view-settings" hidden>
-    <div class="title"><div><h1>Einstellungen</h1><div class="sub" id="set-sub"></div></div></div>
-    <h2>Kameras <button class="btn s" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Hinzufügen</button></h2>
+    <div class="title"><div><h1>Settings</h1><div class="sub" id="set-sub"></div></div></div>
+    <h2>Cameras <button class="btn s" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Add</button></h2>
     <div class="glass list" id="set-cams"></div>
-    <h2>Intelligenz</h2>
+    <h2>Intelligence</h2>
     <div class="glass list">
       <div class="row tap" data-action="ai"><div class="ico blue"><svg class="i"><use href="#i-spark"/></svg></div>
-        <div class="grow"><b>Lokale KI-Prüfung</b><span class="muted small" id="set-ai">…</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+        <div class="grow"><b>Local AI review</b><span class="muted small" id="set-ai">…</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div>
     <h2>Home Assistant</h2>
     <div class="glass list">
       <div class="row"><div class="ico brown"><svg class="i"><use href="#i-link"/></svg></div>
-        <div class="grow"><b>Verbindung für die Integration</b><span class="muted small">Nur für die manuelle Einrichtung nötig – normalerweise findet Home Assistant Alcedo selbst.</span>
+        <div class="grow"><b>Connection for the integration</b><span class="muted small">Only needed for a manual setup – Home Assistant normally finds Alcedo by itself.</span>
           <div class="small" id="conn" hidden>Host <code id="conn-host"></code> · Port <code>8765</code> · API-Key <code id="conn-key"></code></div></div>
-        <button class="btn s" id="conn-show">Anzeigen</button></div>
+        <button class="btn s" id="conn-show">Show</button></div>
     </div>
     <p class="faint small" style="text-align:center;margin-top:28px" id="about"></p>
   </section>
@@ -416,8 +420,8 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const enc = encodeURIComponent;
 const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
-const when = ts => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
-const hms = ts => new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const when = ts => ts ? new Date(ts * 1000).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+const hms = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const store = {
   get(k, d) { try { const v = localStorage.getItem("alcedo." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("alcedo." + k, JSON.stringify(v)); } catch { /* private mode */ } },
@@ -431,22 +435,23 @@ async function api(url, opts = {}) {
 function toast(text) { const el = document.createElement("div"); el.className = "toast"; el.textContent = text; document.body.append(el); setTimeout(() => el.remove(), 3400); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const LABELS = { person: "Person", vehicle: "Fahrzeug", animal: "Tier", motion: "Bewegung", alarm: "Alarm", alarm_input: "Alarmeingang", audio: "Geräusch", test: "Test" };
-const TYPE = { reolink: "Reolink", instar: "INSTAR", ring: "Ring", generic: "RTSP-Kamera" };
+const LABELS = { person: "Person", vehicle: "Vehicle", animal: "Animal", motion: "Motion", alarm: "Alarm", alarm_input: "Alarm input", audio: "Sound", test: "Test" };
+const TYPE = { reolink: "Reolink", instar: "INSTAR", ring: "Ring", generic: "RTSP camera" };
+const ORIGIN = { reolink: "Reolink integration", instar: "INSTAR (RTSP)", ring_mqtt: "Ring via ring-mqtt", generic: "Generic camera (RTSP)", onvif: "ONVIF" };
 const CAPTURE = {
-  both: { ic: "🎞️", t: "Video + Bilder", d: "Clip mit Vorlauf und bis zu 10 Bilder" },
-  video: { ic: "🎬", t: "Nur Video", d: "Clip mit ein paar Sekunden Vorlauf" },
-  images: { ic: "🖼️", t: "Nur Bilder", d: "Bildserie, keine Daueraufnahme – spart Speicher" },
+  both: { ic: "🎞️", t: "Video + pictures", d: "Clip with pre-roll and up to 10 pictures" },
+  video: { ic: "🎬", t: "Video only", d: "Clip with a few seconds of pre-roll" },
+  images: { ic: "🖼️", t: "Pictures only", d: "Picture series, no permanent recording – saves storage" },
 };
 const RECORD = {
-  events: { ic: "⏺️", t: "Bei Alarm", d: "Aufnahme mit Vorlauf, behalten werden nur Alarme" },
-  continuous: { ic: "♾️", t: "Dauerhaft", d: "24/7 im Verlauf, braucht viel Speicher" },
-  on_demand: { ic: "🔋", t: "Nur bei Bedarf", d: "Stream nur während eines Alarms (Ring, Akku)" },
+  events: { ic: "⏺️", t: "On alarm", d: "Records with pre-roll, only alarms are kept" },
+  continuous: { ic: "♾️", t: "Continuous", d: "24/7 in the timeline, needs a lot of storage" },
+  on_demand: { ic: "🔋", t: "On demand", d: "Stream only during an alarm (Ring, battery)" },
 };
-const DETECT = { auto: "Automatisch", camera: "Kamera", motion: "Bewegung", both: "Beides", off: "Keine" };
+const DETECT = { auto: "Automatic", camera: "Camera", motion: "Motion", both: "Both", off: "None" };
 const OBJECTS = ["person", "vehicle", "animal", "motion"];
 const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e.confirmed ? "c" : "r";
-const STATE_TEXT = { c: "Alarm", r: "Kein Alarm", p: "Wird geprüft" };
+const STATE_TEXT = { c: "Alarm", r: "No alarm", p: "Reviewing" };
 
 let INFO = null, EVENTS = [], VIEW = "live", FILTER = "all", LIVE = store.get("live", false);
 
@@ -472,9 +477,9 @@ async function loadInfo() {
   INFO = await api("ui/info");
   const used = INFO.storage.used_percent;
   const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
-  $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Speicher ${used ?? "?"} %`;
-  $("#chip-ai").innerHTML = INFO.llm.enabled ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>KI ${esc(INFO.llm.model)}` : `<span class="dot"></span>KI aus`;
-  $("#about").textContent = `Alcedo NVR ${INFO.version} · lokal, ohne Cloud`;
+  $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Storage ${used ?? "?"} %`;
+  $("#chip-ai").innerHTML = INFO.llm.enabled ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>AI ${esc(INFO.llm.model)}` : `<span class="dot"></span>AI off`;
+  $("#about").textContent = `Alcedo NVR ${INFO.version} · local, no cloud`;
 }
 async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); }
 const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
@@ -491,16 +496,16 @@ function tileHtml(c, live) {
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}">
     <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${isLive ? liveUrl(c, 960) : snapUrl(c)}" alt="" onerror="this.style.opacity=0">
     <div class="shade"></div>
-    <div class="top">${c.active_event ? `<span class="badge alarm">● Ereignis</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
+    <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
       ${(c.masks_active || []).length ? `<span class="badge mask">${icon("mask")} ${c.masks_active.length}</span>` : ""}
       <span style="flex:1"></span><span class="badge"><span class="dot ${online}"></span>${cap.ic}</span></div>
     <div class="bottom"><span class="name">${esc(c.name)}</span>
-      <span class="stats"><span><b>${c.today.confirmed}</b> Alarme</span><span><b>${c.today.events}</b> Ereign.</span></span></div>
+      <span class="stats"><span><b>${c.today.confirmed}</b> alarm${c.today.confirmed === 1 ? "" : "s"}</span><span><b>${c.today.events}</b> event${c.today.events === 1 ? "" : "s"}</span></span></div>
   </article>`;
 }
 function renderLive() {
   const cams = INFO.cameras;
-  $("#live-sub").textContent = cams.length ? `${cams.length} Kamera${cams.length > 1 ? "s" : ""} · heute ${cams.reduce((n, c) => n + c.today.confirmed, 0)} Alarme` : "";
+  $("#live-sub").textContent = cams.length ? `${cams.length} camera${cams.length > 1 ? "s" : ""} · ${cams.reduce((n, c) => n + c.today.confirmed, 0)} alarm(s) today` : "";
   $$("#live-mode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "live") === LIVE));
   const grid = $("#live-grid");
   const sig = cams.map(c => `${c.id}:${!!c.active_event}:${(c.masks_active || []).join(".")}:${c.today.events}`).join("|") + LIVE;
@@ -508,17 +513,27 @@ function renderLive() {
     stopTiles(grid);
     grid.dataset.sig = sig;
     grid.innerHTML = cams.map(c => tileHtml(c, LIVE)).join("") || `<div class="glass empty" style="grid-column:1/-1"><img src="logo.png" alt="">
-      <b style="font-size:18px">Willkommen bei Alcedo</b><span class="muted">Füge deine erste Kamera hinzu – Alcedo erkennt Typ und Stream selbst.</span>
-      <button class="btn primary" data-action="add-camera">${icon("plus")}Erste Kamera hinzufügen</button></div>`;
+      <b style="font-size:18px">Welcome to Alcedo</b><span class="muted">Add your first camera – Alcedo recognises type and stream by itself, or takes it over from Home Assistant.</span>
+      <button class="btn primary" data-action="add-camera">${icon("plus")}Add your first camera</button></div>`;
     $$(".tile", grid).forEach(t => { t.onclick = () => cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); });
   } else {
     $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }); });
   }
-  $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">Noch keine Ereignisse.</span></div>`;
+  renderBanner();
+  $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">No events yet.</span></div>`;
   bindEvents($("#live-events"));
 }
 $$("#live-mode button").forEach(b => { b.onclick = () => { LIVE = b.dataset.m === "live"; store.set("live", LIVE); renderLive(); }; });
 $("#wall-btn").onclick = () => liveWall();
+
+let OFFERS = [];
+async function loadOffers() { try { OFFERS = (await api("ui/cameras/offers")).cameras || []; } catch { OFFERS = []; } }
+function renderBanner() {
+  const n = OFFERS.length, box = $("#ha-banner");
+  box.innerHTML = n ? `<div class="glass banner"><div class="row" style="padding:0;border:0;flex:1"><div class="ico blue">${icon("cam")}</div>
+      <div class="grow"><b>${n} camera${n > 1 ? "s" : ""} found in Home Assistant</b><span class="muted small">${OFFERS.slice(0, 4).map(o => esc(o.name)).join(", ")}${n > 4 ? " …" : ""} – take over without entering logins again</span></div></div>
+      <button class="btn primary" data-action="add-camera">Take over</button></div>` : "";
+}
 
 function fullscreen(el) {
   const req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -537,7 +552,7 @@ function liveWall() {
   wall.innerHTML = cams.map(c => `<div class="tile" data-cam="${esc(c.id)}">
       <img data-live="${c.live ? liveUrl(c, Math.round(1920 / cols)) : ""}" src="${c.live ? liveUrl(c, Math.round(1920 / cols)) : snapUrl(c)}" alt="" style="object-fit:contain">
       <div class="top"><span class="badge">${esc(c.name)}</span>${c.live ? `<span class="badge live">LIVE</span>` : ""}</div></div>`).join("")
-    + `<button class="btn icon close" title="Schließen">${icon("x")}</button>`;
+    + `<button class="btn icon close" title="Close">${icon("x")}</button>`;
   document.body.append(wall);
   stopTiles($("#live-grid"));
   let closed = false;
@@ -567,7 +582,7 @@ function evCard(e) {
 function bindEvents(root) { $$("[data-event]", root).forEach(el => { el.onclick = () => openEvent(el.dataset.event); }); }
 function renderEvents() {
   const list = EVENTS.filter(e => FILTER === "all" || stateOf(e) === FILTER);
-  $("#ev-grid").innerHTML = list.map(evCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><span class="muted">Keine Ereignisse.</span></div>`;
+  $("#ev-grid").innerHTML = list.map(evCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><span class="muted">No events.</span></div>`;
   bindEvents($("#ev-grid"));
 }
 $$("#ev-filter button").forEach(b => { b.onclick = () => { FILTER = b.dataset.f; $$("#ev-filter button").forEach(x => x.classList.toggle("on", x === b)); renderEvents(); }; });
@@ -582,7 +597,7 @@ async function openEvent(id) {
         : e.snapshot_path ? `<img class="viewer" src="ui/events/${enc(e.id)}/snapshot.jpg" alt="">` : ""}
       ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
       <div class="pills" style="align-items:center"><span class="state ${s}">${STATE_TEXT[s]}</span>${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
-      ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Sicherheit ${Math.round(v.confidence * 100)} % · geprüft in ${v.seconds} s</div></div>` : ""}
+      ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Confidence ${Math.round(v.confidence * 100)} % · reviewed in ${v.seconds} s</div></div>` : ""}
     </div>`, true);
   $$("[data-img]", sheet).forEach(img => { img.onclick = () => { const big = $("#ev-big", sheet); if (big) big.src = img.src; else window.open(img.src, "_blank"); }; });
 }
@@ -593,7 +608,7 @@ const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOStri
 dayInput.value = iso(new Date());
 const pct = (ts, tl) => ((ts - tl.start) / 86400 * 100).toFixed(3) + "%";
 function play(url, text) { $("#tl-player").hidden = false; const v = $("#tl-video"); v.src = url; v.play().catch(() => {}); $("#tl-cap").textContent = text; }
-$("#tl-video").onerror = () => { $("#tl-cap").textContent = "Zu dieser Zeit gibt es keine Aufnahme."; };
+$("#tl-video").onerror = () => { $("#tl-cap").textContent = "There is no recording at this time."; };
 async function renderTimeline() {
   const tl = await api("ui/timeline?day=" + dayInput.value), now = Date.now() / 1000;
   let html = `<div class="tl-scale">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span style="left:${h / 24 * 100}%">${h}:00</span>`).join("")}</div>`;
@@ -603,12 +618,12 @@ async function renderTimeline() {
       ${c.events.map(e => `<div class="tl-ev ${stateOf(e)}" data-ev="${esc(e.id)}" data-clip="${e.has_clip}" style="left:${pct(e.start, tl)}"
         title="${hms(e.start)} ${esc((e.labels || []).map(l => LABELS[l] || l).join(", "))} ${esc(e.description || "")}"></div>`).join("")}
       ${now > tl.start && now < tl.end ? `<div class="tl-now" style="left:${pct(now, tl)}"></div>` : ""}
-    </div></div>`).join("") || `<div class="empty"><span class="muted">Keine Kameras.</span></div>`;
+    </div></div>`).join("") || `<div class="empty"><span class="muted">No cameras.</span></div>`;
   const box = $("#tl"); box.innerHTML = html;
   $$(".tl-ev", box).forEach(el => { el.onclick = ev => { ev.stopPropagation(); if (el.dataset.clip === "true") play(`ui/events/${enc(el.dataset.ev)}/clip.mp4`, el.title); else openEvent(el.dataset.ev); }; });
   $$(".tl-track", box).forEach(track => { track.onclick = ev => {
     const r = track.getBoundingClientRect(), ts = tl.start + (ev.clientX - r.left) / r.width * 86400 - 10;
-    play(`ui/cameras/${enc(track.dataset.cam)}/recording.mp4?start=${Math.floor(ts)}&duration=60`, `${track.dataset.name}: Aufnahme ab ${hms(ts)}`);
+    play(`ui/cameras/${enc(track.dataset.cam)}/recording.mp4?start=${Math.floor(ts)}&duration=60`, `${track.dataset.name}: recording from ${hms(ts)}`);
   }; });
 }
 const shiftDay = n => { const d = new Date(dayInput.value); d.setDate(d.getDate() + n); dayInput.value = iso(d); renderTimeline(); };
@@ -618,17 +633,17 @@ dayInput.onchange = renderTimeline;
 
 /* ================================================================== settings */
 function renderSettings() {
-  $("#set-sub").textContent = `${INFO.cameras.length} Kameras · Version ${INFO.version}`;
+  $("#set-sub").textContent = `${INFO.cameras.length} cameras · version ${INFO.version}`;
   $("#set-cams").innerHTML = INFO.cameras.map(c => {
     const cap = CAPTURE[c.capture] || CAPTURE.both, n = (c.masks || []).length;
     return `<div class="row tap" data-cam="${esc(c.id)}"><div class="thumb" style="background-image:url('${snapUrl(c)}')"></div>
       <div class="grow"><b>${esc(c.name)}</b><div class="tags"><span class="tag">${esc(TYPE[c.type] || c.type)}</span><span class="tag">${cap.ic} ${esc(cap.t)}</span>
-        ${c.ptz_controller ? `<span class="tag">${icon("move")} PTZ</span>` : ""}${n ? `<span class="tag">${icon("mask")} ${n} Privatzone${n > 1 ? "n" : ""}</span>` : ""}</div></div>
+        ${c.ptz_controller ? `<span class="tag">${icon("move")} PTZ</span>` : ""}${n ? `<span class="tag">${icon("mask")} ${n} privacy zone${n > 1 ? "s" : ""}</span>` : ""}</div></div>
       <svg class="i chev"><use href="#i-chev"/></svg></div>`;
-  }).join("") || `<div class="row"><span class="muted">Noch keine Kamera.</span></div>`;
+  }).join("") || `<div class="row"><span class="muted">No camera yet.</span></div>`;
   $$("#set-cams [data-cam]").forEach(r => { r.onclick = () => cameraView(INFO.cameras.find(c => c.id === r.dataset.cam), "settings"); });
-  $("#set-ai").textContent = INFO.llm.enabled ? `Aktiv · ${INFO.llm.model}${INFO.llm.last_error ? " · letzter Fehler: " + INFO.llm.last_error : ""}`
-    : INFO.llm.configured ? "Eingerichtet, aber ausgeschaltet" : "Noch nicht eingerichtet – Assistent starten";
+  $("#set-ai").textContent = INFO.llm.enabled ? `On · ${INFO.llm.model}${INFO.llm.last_error ? " · last error: " + INFO.llm.last_error : ""}`
+    : INFO.llm.configured ? "Set up, but switched off" : "Not set up yet – start the guide";
 }
 $("#conn-show").onclick = async () => { const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn").hidden = false; $("#conn-show").hidden = true; };
 
@@ -651,7 +666,7 @@ function cameraView(cam, tab = "live") {
   if (!cam) return;
   stopTiles($("#live-grid"));
   const sheet = openSheet(`<header><h3>${esc(cam.name)} <span class="tag">${esc(TYPE[cam.type] || cam.type)}</span></h3>
-      <div class="seg" id="cv-tab"><button data-t="live">Live</button><button data-t="settings">Einstellungen</button></div>
+      <div class="seg" id="cv-tab"><button data-t="live">Live</button><button data-t="settings">Settings</button></div>
       <button class="x" data-close>${icon("x")}</button></header><div id="cv-body"></div>`, true,
     () => { $("#live-grid").dataset.sig = ""; refresh(); });
   const body = $("#cv-body", sheet);
@@ -665,43 +680,43 @@ function cameraView(cam, tab = "live") {
 }
 const DIAG = { up_left: -45, up_right: 45, down_left: -135, down_right: 135 };
 function posText(p) {
-  if (!p) return "Ausrichtung: unbekannt";
-  if (p.pan != null) return `Ausrichtung: Schwenk ${Math.round(p.pan)} · Neigung ${Math.round(p.tilt ?? 0)}${p.zoom != null ? ` · Zoom ${Math.round(p.zoom)}` : ""}`;
-  if (p.preset != null) return `Ausrichtung: Position ${Number(p.preset) + 1}`;
-  return "Ausrichtung: unbekannt";
+  if (!p) return "Orientation: unknown";
+  if (p.pan != null) return `Orientation: pan ${Math.round(p.pan)} · tilt ${Math.round(p.tilt ?? 0)}${p.zoom != null ? ` · zoom ${Math.round(p.zoom)}` : ""}`;
+  if (p.preset != null) return `Orientation: position ${Number(p.preset) + 1}`;
+  return "Orientation: unknown";
 }
 async function liveTab(cam, body, sheet) {
   body.innerHTML = `<div class="cv"><div class="stage" id="stage">
       <img class="live" data-live="${cam.live ? liveUrl(cam) : ""}" src="${cam.live ? liveUrl(cam) : snapUrl(cam)}" alt="">
-      <div class="over">${cam.live ? `<span class="badge live">LIVE</span>` : `<span class="badge">Standbild</span>`}
+      <div class="over">${cam.live ? `<span class="badge live">LIVE</span>` : `<span class="badge">Still</span>`}
         <span class="badge mask" id="cv-masks" hidden></span><span class="spacer"></span>
-        <button class="btn icon s" id="cv-fs" title="Vollbild">${icon("expand")}</button></div></div>
-    <div class="side" id="cv-side"><div class="muted small">Lade Steuerung …</div></div></div>`;
+        <button class="btn icon s" id="cv-fs" title="Full screen">${icon("expand")}</button></div></div>
+    <div class="side" id="cv-side"><div class="muted small">Loading controls …</div></div></div>`;
   const stage = $("#stage", body), side = $("#cv-side", body), mb = $("#cv-masks", body);
   $("#cv-fs", body).onclick = () => { if (document.fullscreenElement || stage.classList.contains("fs")) exitFullscreen(stage); else fullscreen(stage); };
   let ptz = { supported: false };
   try { ptz = await api(`ui/cameras/${enc(cam.id)}/ptz`); } catch { /* no ptz */ }
   if (!body.isConnected) return;
-  const showMasks = n => { mb.hidden = !n; mb.innerHTML = `${icon("mask")} ${n} Privatzone${n === 1 ? "" : "n"} aktiv`; };
+  const showMasks = n => { mb.hidden = !n; mb.innerHTML = `${icon("mask")} ${n} privacy zone${n === 1 ? "" : "s"} active`; };
   showMasks((ptz.masks_active || cam.masks_active || []).length);
   side.innerHTML = `
-    ${cam.live ? "" : `<div class="note small">Ring-Kameras zeigen live nur während eines Ereignisses – das schont den Akku und Rings eigene Bewegungserkennung.</div>`}
-    ${ptz.supported ? `<div class="group"><div class="label">Schwenken &amp; Neigen</div>
+    ${cam.live ? "" : `<div class="note small">Ring cameras show live video only during an event – this saves the battery and keeps Ring's own motion detection working.</div>`}
+    ${ptz.supported ? `<div class="group"><div class="label">Pan &amp; tilt</div>
       <div class="pad">${["up_left", "up", "up_right", "left", "", "right", "down_left", "down", "down_right"].map(d => d
         ? `<button data-dir="${d}" class="${DIAG[d] !== undefined ? "diag" : ""}" style="--r:${DIAG[d] || 0}deg" aria-label="${d}">${icon(DIAG[d] !== undefined ? "up" : d)}</button>`
         : `<button class="mid" disabled>${icon("move")}</button>`).join("")}</div>
-      <label class="field">Geschwindigkeit<input class="range" type="range" min="4" max="64" value="${store.get("ptzspeed", 28)}" id="ptz-speed"></label>
+      <label class="field">Speed<input class="range" type="range" min="4" max="64" value="${store.get("ptzspeed", 28)}" id="ptz-speed"></label>
       ${ptz.zoom ? `<div class="ptz-row"><button class="btn" data-zoom="out">${icon("minus")} Zoom</button><button class="btn" data-zoom="in">${icon("plus")} Zoom</button></div>` : ""}
-      ${(ptz.presets || []).length ? `<div class="label">Positionen</div><div class="pills">${ptz.presets.map(p => `<button data-preset="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+      ${(ptz.presets || []).length ? `<div class="label">Positions</div><div class="pills">${ptz.presets.map(p => `<button data-preset="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
       <div class="faint small" id="ptz-pos">${posText(ptz.position)}</div></div>`
-    : `<div class="note small">Diese Kamera lässt sich nicht schwenken${cam.type === "instar" ? " – oder PTZ ist noch nicht eingeschaltet (Einstellungen → Schwenken)" : ""}.</div>`}
-    <div class="group"><div class="label">Aktionen</div>
-      <button class="btn" id="cv-wall">${icon("grid")} Alle Kameras als Live-Wand</button>
-      <a class="btn" href="${snapUrl(cam)}" download="${esc(cam.id)}.jpg">${icon("cam")} Standbild speichern</a></div>`;
+    : `<div class="note small">This camera cannot pan or tilt${cam.type === "instar" ? " – or PTZ is not switched on yet (Settings → Pan / tilt)" : ""}.</div>`}
+    <div class="group"><div class="label">Actions</div>
+      <button class="btn" id="cv-wall">${icon("grid")} All cameras as live wall</button>
+      <a class="btn" href="${snapUrl(cam)}" download="${esc(cam.id)}.jpg">${icon("cam")} Save still picture</a></div>`;
   $("#cv-wall", side).onclick = () => { sheet.close(); liveWall(); };
   const speed = $("#ptz-speed", side);
   if (speed) speed.oninput = () => store.set("ptzspeed", +speed.value);
-  const send = b => api(`ui/cameras/${enc(cam.id)}/ptz`, { method: "POST", body: b }).catch(err => toast("Kamera: " + err.message));
+  const send = b => api(`ui/cameras/${enc(cam.id)}/ptz`, { method: "POST", body: b }).catch(err => toast("Camera: " + err.message));
   async function updatePos() {
     await sleep(1200);
     try { const p = await api(`ui/cameras/${enc(cam.id)}/ptz`); const el = $("#ptz-pos", side); if (el) el.textContent = posText(p.position); showMasks((p.masks_active || []).length); } catch { /* ignore */ }
@@ -715,7 +730,7 @@ async function liveTab(cam, body, sheet) {
   $$("[data-zoom]", side).forEach(b => hold(b, () => ({ action: "zoom", direction: b.dataset.zoom })));
   $$("[data-preset]", side).forEach(b => { b.onclick = async () => {
     $$("[data-preset]", side).forEach(x => x.classList.toggle("on", x === b));
-    await send({ action: "goto", preset: b.dataset.preset }); toast(`Fahre zu „${b.textContent}“ …`); setTimeout(updatePos, 3000);
+    await send({ action: "goto", preset: b.dataset.preset }); toast(`Moving to "${b.textContent}" …`); setTimeout(updatePos, 3000);
   }; });
 }
 
@@ -723,20 +738,20 @@ async function liveTab(cam, body, sheet) {
 async function settingsTab(cam, body, sheet) {
   const managed = cam.source === "ha";
   const s = { capture: cam.capture || "both", record: RECORD[cam.record] ? cam.record : "events", detect: cam.detect, objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
-  body.innerHTML = `<div class="content"><div class="muted small">Lade …</div></div>`;
+  body.innerHTML = `<div class="content"><div class="muted small">Loading …</div></div>`;
   const extra = await api(`ui/cameras/${enc(cam.id)}/settings`).catch(() => ({ ptz: "auto", masks: [] }));
   if (!body.isConnected) return;
   const n = (extra.masks || []).length;
   body.innerHTML = `<div class="content">
-    ${managed ? settingsHtml(s) : `<div class="note">Diese Kamera steht in der App-Konfiguration (Einstellungen → Apps → Alcedo NVR → Konfiguration). Aufnahme und Erkennung änderst du dort – Schwenken und Privatzonen hier.</div>`}
+    ${managed ? settingsHtml(s) : `<div class="note">This camera is set in the app configuration (Settings → Apps → Alcedo NVR → Configuration). Change recording and detection there – pan / tilt and privacy zones here.</div>`}
     <div class="glass list">
-      <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Schwenken / Neigen (PTZ)</b>
-        <span class="muted small">${cam.type === "reolink" ? "Wird bei Reolink automatisch erkannt." : cam.type === "instar" ? "INSTAR: einschalten, wenn die Kamera schwenkbar ist." : "Nur für Reolink und INSTAR."}</span></div>
-        <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "An", off: "Aus" }[m]}</button>`).join("")}</div></div>
-      <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privatzonen</b>
-        <span class="muted small">${n ? `${n} Zone${n > 1 ? "n" : ""} – auch nur für bestimmte Ausrichtungen` : "Bereiche schwärzen – optional nur bei einer bestimmten Ausrichtung"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+      <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
+        <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
+        <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>
+      <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
+        <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div></div>
-    <footer>${managed ? `<button class="btn danger" id="rm">Entfernen</button>` : ""}<span class="spacer"></span><button class="btn primary" id="save">Speichern</button></footer>`;
+    <footer>${managed ? `<button class="btn danger" id="rm">Remove</button>` : ""}<span class="spacer"></span><button class="btn primary" id="save">Save</button></footer>`;
   if (managed) bindSettings(body, s);
   let ptzMode = extra.ptz || "auto";
   $$("#ptz-mode button", body).forEach(b => { b.onclick = () => { ptzMode = b.dataset.m; $$("#ptz-mode button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
@@ -746,27 +761,27 @@ async function settingsTab(cam, body, sheet) {
     try {
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: settingsPayload(s) });
       if (ptzMode !== (extra.ptz || "auto")) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: { ptz: ptzMode } });
-      sheet.close(); toast("Gespeichert – die Kameras starten kurz neu"); setTimeout(refresh, 3000);
-    } catch (err) { $("#save", body).disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+      sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);
+    } catch (err) { $("#save", body).disabled = false; toast("Saving failed: " + err.message); }
   };
   const rm = $("#rm", body);
   if (rm) rm.onclick = async () => {
-    if (!confirm(`${cam.name} entfernen? Vorhandene Ereignisse bleiben bis zum Ende der Aufbewahrungszeit.`)) return;
-    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} entfernt`); setTimeout(refresh, 2500); }
-    catch (err) { toast("Entfernen fehlgeschlagen: " + err.message); }
+    if (!confirm(`Remove ${cam.name}? Existing events are kept until the end of the retention time.`)) return;
+    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} removed`); setTimeout(refresh, 2500); }
+    catch (err) { toast("Removing failed: " + err.message); }
   };
 }
 function settingsHtml(s) {
   return `
-    <div class="group"><div class="label">Was soll ein Alarm speichern?</div>
+    <div class="group"><div class="label">What should an alarm keep?</div>
       <div class="choices" data-pick="capture">${Object.entries(CAPTURE).map(([k, v]) => `<button type="button" class="choice${s.capture === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
-    <div class="group" data-when-video><div class="label">Wann aufnehmen?</div>
+    <div class="group" data-when-video><div class="label">When to record?</div>
       <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `<button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
-    <div class="group"><div class="label">Wer erkennt Alarme?</div>
+    <div class="group"><div class="label">Who detects alarms?</div>
       <div class="pills" data-pick="detect">${Object.entries(DETECT).map(([k, v]) => `<button type="button" class="${s.detect === k ? "on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
-    <div class="group"><div class="label">Alarm bei</div>
+    <div class="group"><div class="label">Alarm for</div>
       <div class="pills" data-multi="objects">${OBJECTS.map(o => `<button type="button" class="${s.objects.includes(o) ? "on" : ""}" data-v="${o}">${LABELS[o]}</button>`).join("")}</div></div>
-    <div class="group" data-when-motion><div class="label">Empfindlichkeit der Bewegungserkennung <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
+    <div class="group" data-when-motion><div class="label">Motion detection sensitivity <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
       <input class="range" type="range" min="1" max="100" value="${s.motion_sensitivity}" data-sens></div>`;
 }
 function bindSettings(root, s) {
@@ -790,23 +805,23 @@ async function maskEditor(cam, extra) {
   let sel = zones.length ? 0 : -1, policy = extra.mask_unknown || "apply", recordings = extra.mask_recordings !== false;
   let ptz = { supported: false };
   try { ptz = await api(`ui/cameras/${enc(cam.id)}/ptz`); } catch { /* none */ }
-  const sheet = openSheet(`<header><h3>${icon("mask")} Privatzonen · ${esc(cam.name)}</h3><button class="x" data-close>${icon("x")}</button></header>
+  const sheet = openSheet(`<header><h3>${icon("mask")} Privacy zones · ${esc(cam.name)}</h3><button class="x" data-close>${icon("x")}</button></header>
     <div class="content">
-      <div class="note small">Ziehe ein Rechteck über den Bereich, der geschwärzt werden soll. Eine Zone gilt <b>immer</b> oder <b>nur bei einer bestimmten Ausrichtung</b>
-        der Kamera – dreht sich die Kamera weg, bleibt das Bild frei.${cam.type === "reolink" ? " Tipp: Schalte die Reolink-eigenen Privatzonen in der Reolink-App aus, sie wandern beim Drehen mit." : ""}</div>
+      <div class="note small">Drag a rectangle over the area to black out. A zone applies <b>always</b> or <b>only at a certain orientation</b>
+        of the camera – when the camera turns away, the picture stays clear.${cam.type === "reolink" ? " Tip: switch off the privacy masks of the Reolink camera itself (Reolink app), they move with the picture when the camera turns." : ""}</div>
       <div class="editor">
         <div class="group"><div class="canvas" id="cv"><img id="mask-img" src="${snapUrl(cam, true)}" alt=""></div>
-          <div class="toolbar"><button class="btn s" id="reload-img">${icon("cam")} Bild neu laden</button>
+          <div class="toolbar"><button class="btn s" id="reload-img">${icon("cam")} Reload picture</button>
             ${ptz.supported ? `<span class="faint small" id="mask-pos">${posText(ptz.position)}</span>` : ""}</div></div>
         <div class="zones"><div class="zones" id="zone-list"></div>
-          <button class="btn" id="add-zone">${icon("plus")} Neue Zone</button>
-          <div class="group"><div class="label">Ausrichtung unbekannt?</div>
-            <div class="seg" id="policy"><button data-p="apply">Schwärzen</button><button data-p="skip">Nicht schwärzen</button></div>
-            <span class="faint small">Gilt für Zonen mit Ausrichtung, solange Alcedo nicht weiß, wohin die Kamera zeigt.</span></div>
-          <div class="row" style="padding:6px 0;border:0"><div class="grow"><b style="font-size:14px">Auch Aufnahmen schwärzen</b>
-            <span class="faint small">Aufnahmen werden dann neu kodiert (mehr CPU).</span></div><label class="switch"><input type="checkbox" id="rec" ${recordings ? "checked" : ""}><span></span></label></div>
+          <button class="btn" id="add-zone">${icon("plus")} New zone</button>
+          <div class="group"><div class="label">Orientation unknown?</div>
+            <div class="seg" id="policy"><button data-p="apply">Black out</button><button data-p="skip">Don't black out</button></div>
+            <span class="faint small">For zones bound to an orientation, while Alcedo does not know where the camera points.</span></div>
+          <div class="row" style="padding:6px 0;border:0"><div class="grow"><b style="font-size:14px">Also black out recordings</b>
+            <span class="faint small">Recordings are then re-encoded (more CPU).</span></div><label class="switch"><input type="checkbox" id="rec" ${recordings ? "checked" : ""}><span></span></label></div>
         </div></div></div>
-    <footer><button class="btn" data-close>Abbrechen</button><span class="spacer"></span><button class="btn primary" id="mask-save">Speichern</button></footer>`, true);
+    <footer><button class="btn" data-close>Cancel</button><span class="spacer"></span><button class="btn primary" id="mask-save">Save</button></footer>`, true);
   const canvas = $("#cv", sheet), img = $("#mask-img", sheet);
   $("#reload-img", sheet).onclick = async () => {
     img.src = snapUrl(cam, true);
@@ -817,8 +832,8 @@ async function maskEditor(cam, extra) {
   const currentView = () => {
     const p = ptz.position;
     if (!p) return null;
-    if (p.pan != null) return { pan: p.pan, tilt: p.tilt ?? 0, ...(p.zoom != null ? { zoom: p.zoom } : {}), tolerance: 40, label: posText(p).replace("Ausrichtung: ", "") };
-    if (p.preset != null) return { preset: p.preset, tolerance: 40, label: `Position ${Number(p.preset) + 1}` };
+    if (p.pan != null) return { pan: p.pan, tilt: p.tilt ?? 0, ...(p.zoom != null ? { zoom: p.zoom } : {}), tolerance: 40, label: posText(p).replace("Orientation: ", "") };
+    if (p.preset != null) return { preset: p.preset, tolerance: 40, label: `position ${Number(p.preset) + 1}` };
     return null;
   };
   function drawRects() {
@@ -828,7 +843,7 @@ async function maskEditor(cam, extra) {
       el.className = "r" + (zi === sel ? "" : " other");
       Object.assign(el.style, { left: r[0] * 100 + "%", top: r[1] * 100 + "%", width: r[2] * 100 + "%", height: r[3] * 100 + "%" });
       if (zi === sel) {
-        const del = document.createElement("button"); del.textContent = "×"; del.title = "Rechteck löschen";
+        const del = document.createElement("button"); del.textContent = "×"; del.title = "Delete rectangle";
         del.onpointerdown = ev => ev.stopPropagation(); del.onclick = () => { z.rects.splice(ri, 1); drawRects(); listZones(); };
         el.append(del);
       }
@@ -839,19 +854,19 @@ async function maskEditor(cam, extra) {
     const list = $("#zone-list", sheet);
     list.innerHTML = zones.map((z, i) => `<div class="zone${i === sel ? " on" : ""}" data-z="${i}">
       <div style="display:flex;gap:8px;align-items:center"><input class="nm" value="${esc(z.name)}" data-name="${i}" aria-label="Name">
-        <button class="btn s ghost danger" data-del="${i}" title="Zone löschen">${icon("x")}</button></div>
-      <span class="faint small">${z.rects.length} Rechteck(e) · ${z.view ? "nur bei " + esc(z.view.label || "dieser Ausrichtung") : "immer"}</span>
-      ${i === sel ? `<div class="seg"><button data-bind="always" class="${z.view ? "" : "on"}">Immer</button>
-        <button data-bind="here" class="${z.view ? "on" : ""}" ${ptz.supported ? "" : "disabled title='Kamera ist nicht schwenkbar'"}>Nur bei dieser Ausrichtung</button></div>
-        ${z.view && z.view.pan != null ? `<label class="field">Genauigkeit (eng ↔ weit)<input class="range" type="range" min="10" max="300" value="${z.view.tolerance}" data-tol></label>` : ""}` : ""}
-    </div>`).join("") || `<div class="faint small">Noch keine Zone. Lege eine an oder ziehe direkt ein Rechteck über das Bild.</div>`;
+        <button class="btn s ghost danger" data-del="${i}" title="Delete zone">${icon("x")}</button></div>
+      <span class="faint small">${z.rects.length} rectangle(s) · ${z.view ? "only at " + esc(z.view.label || "this orientation") : "always"}</span>
+      ${i === sel ? `<div class="seg"><button data-bind="always" class="${z.view ? "" : "on"}">Always</button>
+        <button data-bind="here" class="${z.view ? "on" : ""}" ${ptz.supported ? "" : "disabled title='The camera cannot pan / tilt'"}>Only at this orientation</button></div>
+        ${z.view && z.view.pan != null ? `<label class="field">Precision (tight ↔ wide)<input class="range" type="range" min="10" max="300" value="${z.view.tolerance}" data-tol></label>` : ""}` : ""}
+    </div>`).join("") || `<div class="faint small">No zone yet. Create one or simply drag a rectangle over the picture.</div>`;
     $$("[data-z]", list).forEach(el => { el.onclick = ev => { if (ev.target.closest("input,button")) return; sel = +el.dataset.z; listZones(); drawRects(); }; });
     $$("[data-name]", list).forEach(el => { el.oninput = () => { zones[+el.dataset.name].name = el.value; }; });
     $$("[data-del]", list).forEach(el => { el.onclick = () => { zones.splice(+el.dataset.del, 1); sel = Math.min(sel, zones.length - 1); listZones(); drawRects(); }; });
     $$("[data-bind]", list).forEach(el => { el.onclick = () => {
       const z = zones[sel];
       if (el.dataset.bind === "always") z.view = null;
-      else { const v = currentView(); if (!v) { toast("Ausrichtung unbekannt – fahre die Kamera erst dorthin (Live → Schwenken) und lade das Bild neu"); return; } z.view = v; }
+      else { const v = currentView(); if (!v) { toast("Orientation unknown – move the camera there first (Live → pan / tilt) and reload the picture"); return; } z.view = v; }
       listZones();
     }; });
     const tol = $("[data-tol]", list); if (tol) tol.oninput = () => { zones[sel].view.tolerance = +tol.value; };
@@ -873,7 +888,7 @@ async function maskEditor(cam, extra) {
     if (!start) return; const p = rel(ev); draft.remove();
     const r = [Math.min(start[0], p[0]), Math.min(start[1], p[1]), Math.abs(p[0] - start[0]), Math.abs(p[1] - start[1])].map(v => +v.toFixed(4));
     start = null;
-    if (r[2] > 0.01 && r[3] > 0.01) { if (zones[sel].rects.length >= 8) toast("Höchstens 8 Rechtecke pro Zone"); else zones[sel].rects.push(r); }
+    if (r[2] > 0.01 && r[3] > 0.01) { if (zones[sel].rects.length >= 8) toast("At most 8 rectangles per zone"); else zones[sel].rects.push(r); }
     drawRects(); listZones();
   };
   listZones(); drawRects();
@@ -883,40 +898,86 @@ async function maskEditor(cam, extra) {
     btn.disabled = true;
     try {
       await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: { masks, mask_unknown: policy, mask_recordings: recordings } });
-      sheet.close(); toast(masks.length ? `${masks.length} Privatzone(n) gespeichert – die Kameras starten kurz neu` : "Privatzonen entfernt"); setTimeout(refresh, 3000);
-    } catch (err) { btn.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+      sheet.close(); toast(masks.length ? `${masks.length} privacy zone(s) saved – the cameras restart briefly` : "Privacy zones removed"); setTimeout(refresh, 3000);
+    } catch (err) { btn.disabled = false; toast("Saving failed: " + err.message); }
   };
 }
 
 /* ================================================================== camera wizard */
 function cameraWizard() {
-  const w = { step: 0, name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [], added: [],
+  const w = { step: 0, mode: "new", keys: [], offers: [], name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [], added: [],
     s: { capture: "both", record: "events", detect: "auto", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
+  let polling = null;
   const sheet = openSheet(`<header><h3 id="wz-title"></h3><button class="x" data-close>${icon("x")}</button></header>
-    <div class="steps">${"<i></i>".repeat(5)}</div><div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`);
+    <div class="steps">${"<i></i>".repeat(5)}</div><div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`, false, () => clearTimeout(polling));
   const body = $("#wz-body", sheet), foot = $("#wz-foot", sheet), title = $("#wz-title", sheet);
-  const render = () => { $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= w.step)); [intro, connect, search, result, settings, done][w.step](); };
+  const render = () => { clearTimeout(polling); $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= w.step)); [intro, connect, search, result, settings, done][w.step](); };
+
+  /* ---- step 0: cameras Home Assistant already knows + "new camera" */
   function intro() {
-    title.textContent = "Kamera hinzufügen";
-    body.innerHTML = `<div class="muted">Wie ist die Kamera eingebunden?</div><div class="choices">
-        <button class="choice on" data-src="new"><span class="ic">✨</span><b>Neue Kamera</b><span>Adresse und Login eingeben – Alcedo erkennt den Typ selbst</span></button>
-        <button class="choice" data-src="ha"><span class="ic">🏠</span><b>Schon in Home Assistant</b><span>Reolink-Integration, Generische Kamera, ring-mqtt …</span></button></div>
-      <div class="note" id="ha-note" hidden>Kameras aus Home Assistant übernimmt die <b>Alcedo-Integration</b>, ohne Zugangsdaten erneut einzugeben:<br>
-        <b>Einstellungen → Geräte &amp; Dienste → Alcedo NVR → Konfigurieren → Kameras aus Home Assistant übernehmen</b>.</div>`;
-    foot.innerHTML = `<button class="btn" data-close>Abbrechen</button><span class="spacer"></span><button class="btn primary" id="next">Weiter</button>`;
-    $$("[data-src]", body).forEach(b => { b.onclick = () => { $$("[data-src]", body).forEach(x => x.classList.toggle("on", x === b)); $("#ha-note", body).hidden = b.dataset.src !== "ha"; $("#next", foot).hidden = b.dataset.src === "ha"; }; });
-    $("#next", foot).onclick = () => { w.step = 1; render(); };
+    title.textContent = "Add camera";
+    body.innerHTML = `<div class="group"><div class="label">Found in Home Assistant</div><div id="ha-list">
+        <div class="scan" style="padding:10px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div>
+        <span class="muted small">Looking for cameras in Home Assistant …</span></div></div></div>
+      <div class="group"><div class="label">Not in Home Assistant?</div>
+        <button class="choice" id="new-cam"><span class="ic">✨</span><b>Add a new camera</b><span>Enter address and login – Alcedo recognises the camera type and stream by itself</span></button></div>`;
+    foot.innerHTML = `<button class="btn" data-close>Cancel</button><span class="spacer"></span><button class="btn primary" id="next" hidden>Take over</button>`;
+    $("#new-cam", body).onclick = () => { w.mode = "new"; w.step = 1; render(); };
+    $("#next", foot).onclick = () => {
+      w.mode = "ha";
+      const picked = w.offers.filter(o => w.keys.includes(o.key));
+      w.s.record = picked.length && picked.every(o => o.type === "ring") ? "on_demand" : "events";
+      w.step = 4; render();
+    };
+    const started = Date.now() / 1000;
+    let tries = 0;
+    const load = async () => {
+      let data;
+      try { data = await api(`ui/cameras/offers?scan=${tries ? 0 : 1}`); } catch { data = { connected: false, cameras: [] }; }
+      if (!body.isConnected || w.step !== 0) return;
+      const fresh = data.updated && data.updated >= started - 1;
+      if (data.connected && !fresh && tries < 6) { tries += 1; polling = setTimeout(load, 1500); if (!data.cameras.length) return; }
+      w.offers = data.cameras;
+      if (!w.keys.length) w.keys = w.offers.map(o => o.key);
+      renderOffers(data.connected, fresh || tries >= 6);
+    };
+    load();
   }
+  function renderOffers(connected, final) {
+    const list = $("#ha-list", body), next = $("#next", foot);
+    if (!list) return;
+    if (!connected) {
+      list.innerHTML = `<div class="note">To take over cameras from Home Assistant, the <b>Alcedo NVR integration</b> has to be installed and connected
+        (Home Assistant → Settings → Devices &amp; services). It finds the cameras of the Reolink integration, Generic camera, ring-mqtt and more – without entering logins again.</div>`;
+      next.hidden = true; return;
+    }
+    if (!w.offers.length) {
+      list.innerHTML = final ? `<div class="note">Every camera Home Assistant knows is already recorded by Alcedo – or it has no RTSP stream (e.g. the Ring core integration).</div>`
+        : `<div class="muted small">Still looking …</div>`;
+      next.hidden = true; return;
+    }
+    list.innerHTML = `<div class="models">${w.offers.map(o => `<div class="model${w.keys.includes(o.key) ? " on" : ""}" data-key="${esc(o.key)}" style="cursor:pointer">
+        <div class="ico">${icon("cam")}</div><div class="grow"><b>${esc(o.name)}</b><span class="muted small">${esc(ORIGIN[o.origin] || o.origin)}${o.address ? " · " + esc(o.address) : ""}</span></div>
+        <span style="color:var(--teal);font-weight:800;width:18px">${w.keys.includes(o.key) ? "✓" : ""}</span></div>`).join("")}</div>
+      <span class="faint small">Alcedo uses the stream and login Home Assistant already has – nothing to enter.</span>`;
+    $$("[data-key]", list).forEach(el => { el.onclick = () => {
+      const k = el.dataset.key; w.keys = w.keys.includes(k) ? w.keys.filter(x => x !== k) : [...w.keys, k]; renderOffers(connected, final);
+    }; });
+    next.hidden = !w.keys.length;
+    next.textContent = w.keys.length > 1 ? `Take over ${w.keys.length} cameras` : "Take over camera";
+  }
+
+  /* ---- step 1-3: new camera (recognised by the app) */
   function connect() {
-    title.textContent = "Wo ist die Kamera?";
+    title.textContent = "Where is the camera?";
     body.innerHTML = `${w.error ? `<div class="note bad">${esc(w.error)}</div>` : ""}
-      <label class="field">Name<input id="f-name" placeholder="z. B. Einfahrt" value="${esc(w.name)}" autocomplete="off"></label>
-      <label class="field">Adresse<input id="f-addr" placeholder="192.168.1.20 oder rtsp://…" value="${esc(w.address)}" autocomplete="off" inputmode="url">
-        <small>IP-Adresse oder Hostname – steht in der App der Kamera oder in der Geräteliste deines Routers.</small></label>
-      <div class="two"><label class="field">Benutzername<input id="f-user" value="${esc(w.username)}" autocomplete="off"></label>
-        <label class="field">Passwort<input id="f-pass" type="password" value="${esc(w.password)}" autocomplete="new-password"></label></div>
-      <div class="faint small">🔒 Das Passwort wird nur in dieser App gespeichert und nie angezeigt oder protokolliert.</div>`;
-    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera suchen</button>`;
+      <label class="field">Name<input id="f-name" placeholder="e.g. Driveway" value="${esc(w.name)}" autocomplete="off"></label>
+      <label class="field">Address<input id="f-addr" placeholder="192.168.1.20 or rtsp://…" value="${esc(w.address)}" autocomplete="off" inputmode="url">
+        <small>IP address or host name – shown in the camera's app or in your router's device list.</small></label>
+      <div class="two"><label class="field">Username<input id="f-user" value="${esc(w.username)}" autocomplete="off"></label>
+        <label class="field">Password<input id="f-pass" type="password" value="${esc(w.password)}" autocomplete="new-password"></label></div>
+      <div class="faint small">🔒 The password is only stored in this app and never shown or logged.</div>`;
+    foot.innerHTML = `<button class="btn" id="back">Back</button><span class="spacer"></span><button class="btn primary" id="next">Find camera</button>`;
     const valid = () => { $("#next", foot).disabled = !($("#f-name", body).value.trim() && $("#f-addr", body).value.trim()); };
     $$("input", body).forEach(i => { i.oninput = valid; }); valid(); $("#f-name", body).focus();
     $("#back", foot).onclick = () => { w.step = 0; render(); };
@@ -924,11 +985,11 @@ function cameraWizard() {
     body.onkeydown = ev => { if (ev.key === "Enter" && !$("#next", foot).disabled) $("#next", foot).click(); };
   }
   async function search() {
-    title.textContent = "Kamera wird gesucht";
+    title.textContent = "Looking for the camera";
     body.onkeydown = null;
-    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo prüft ${esc(w.address)}</b><div class="muted" id="hint">Reolink · INSTAR · RTSP – meist nur ein paar Sekunden.</div></div>`;
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo checks ${esc(w.address)}</b><div class="muted" id="hint">Reolink · INSTAR · RTSP – usually just a few seconds.</div></div>`;
     foot.innerHTML = "";
-    const slow = setTimeout(() => { const h = $("#hint", body); if (h) h.textContent = "Noch einen Moment – Alcedo probiert gängige Stream-Adressen durch …"; }, 9000);
+    const slow = setTimeout(() => { const h = $("#hint", body); if (h) h.textContent = "One more moment – Alcedo tries the usual stream addresses …"; }, 9000);
     try { w.result = await api("ui/cameras/probe", { method: "POST", body: { address: w.address, username: w.username, password: w.password } }); }
     catch (err) { w.result = { ok: false, reason: err.status === 400 ? "invalid" : "error", message: err.message }; }
     finally { clearTimeout(slow); }
@@ -936,9 +997,9 @@ function cameraWizard() {
     if (r.ok) { w.channels = Array.from({ length: r.type === "reolink" ? r.channels : 1 }, (_, i) => i); w.s.record = r.type === "ring" ? "on_demand" : "events"; w.step = 3; }
     else if (r.reason === "not_detected") w.step = 3;
     else {
-      w.error = { auth_failed: "Die Kamera hat die Anmeldung abgelehnt. Bitte Benutzername und Passwort prüfen.",
-        unreachable: "Unter dieser Adresse antwortet keine Kamera. Ist sie eingeschaltet und im selben Netzwerk?",
-        invalid: "Bitte eine IP-Adresse, einen Hostnamen oder eine rtsp://-Adresse eingeben." }[r.reason] || "Die Suche ist fehlgeschlagen: " + (r.message || "unbekannter Fehler");
+      w.error = { auth_failed: "The camera rejected the login. Please check username and password.",
+        unreachable: "No camera answers at this address. Is it switched on and in the same network?",
+        invalid: "Please enter an IP address, a host name or an rtsp:// address." }[r.reason] || "The search failed: " + (r.message || "unknown error");
       w.step = 1;
     }
     render();
@@ -946,50 +1007,61 @@ function cameraWizard() {
   function result() {
     const r = w.result;
     if (!r.ok) {
-      title.textContent = "Stream-Adresse benötigt";
-      body.innerHTML = `<div class="note warn">Die Kamera unter <b>${esc(w.address)}</b> antwortet, aber Alcedo hat ihren Videostream nicht automatisch gefunden.</div>
-        <label class="field">RTSP-Adresse<input id="f-rtsp" placeholder="rtsp://…" autocomplete="off"><small>Steht in der Anleitung oder App der Kamera (oft unter Netzwerk / RTSP / ONVIF). Login wird ergänzt.</small></label>
-        <div class="group"><div class="label">Typische Adressen</div><div class="pills">${["/stream1", "/Streaming/Channels/101", "/cam/realmonitor?channel=1&subtype=0", "/live"].map(p => `<button type="button" data-path="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>`;
+      title.textContent = "Stream address needed";
+      body.innerHTML = `<div class="note warn">The camera at <b>${esc(w.address)}</b> answers, but Alcedo could not find its video stream automatically.</div>
+        <label class="field">RTSP address<input id="f-rtsp" placeholder="rtsp://…" autocomplete="off"><small>See the camera's manual or app (often under network / RTSP / ONVIF). The login is added automatically.</small></label>
+        <div class="group"><div class="label">Typical addresses</div><div class="pills">${["/stream1", "/Streaming/Channels/101", "/cam/realmonitor?channel=1&subtype=0", "/live"].map(p => `<button type="button" data-path="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>`;
       $$("[data-path]", body).forEach(b => { b.onclick = () => { const host = w.address.replace(/^[a-z]+:\/\//i, "").split("/")[0]; $("#f-rtsp", body).value = `rtsp://${host.includes(":") ? host : host + ":554"}${b.dataset.path}`; }; });
-      foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Erneut prüfen</button>`;
+      foot.innerHTML = `<button class="btn" id="back">Back</button><span class="spacer"></span><button class="btn primary" id="next">Check again</button>`;
       $("#back", foot).onclick = () => { w.step = 1; render(); };
-      $("#next", foot).onclick = () => { const url = $("#f-rtsp", body).value.trim(); if (!/^rtsps?:\/\//i.test(url)) { toast("Die Adresse muss mit rtsp:// beginnen"); return; } w.address = url; w.step = 2; render(); };
+      $("#next", foot).onclick = () => { const url = $("#f-rtsp", body).value.trim(); if (!/^rtsps?:\/\//i.test(url)) { toast("The address has to start with rtsp://"); return; } w.address = url; w.step = 2; render(); };
       return;
     }
-    title.textContent = "Kamera gefunden";
+    title.textContent = "Camera found";
     const kind = TYPE[r.type] || r.type, model = r.model && r.model !== kind ? r.model : "", multi = r.type === "reolink" && r.channels > 1;
     body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">${esc(kind)} ${esc(model)}</b>
-        <div class="muted">${esc(w.address.replace(/\/\/[^@/]*@/, "//"))}${multi ? ` · Rekorder mit ${r.channels} Kanälen` : ""}</div></div></div>
-      ${r.warning === "rtsp_unavailable" ? `<div class="note warn">Die Kamera antwortet, liefert aber noch kein Video. Bitte in der Kamera bzw. Reolink-App unter <b>Netzwerk → Server-Einstellungen</b> RTSP aktivieren. Hinzufügen geht trotzdem schon.</div>` : ""}
+        <div class="muted">${esc(w.address.replace(/\/\/[^@/]*@/, "//"))}${multi ? ` · recorder with ${r.channels} channels` : ""}</div></div></div>
+      ${r.warning === "rtsp_unavailable" ? `<div class="note warn">The camera answers but does not deliver video yet. Please enable RTSP in the camera or the Reolink app under <b>Network → Server settings</b>. You can add it anyway.</div>` : ""}
       <label class="field">Name<input id="f-name" value="${esc(w.name)}"></label>
-      ${multi ? `<div class="group"><div class="label">Welche Kanäle? Jeder wird eine eigene Kamera.</div><div class="pills">${Array.from({ length: r.channels }, (_, i) => `<button type="button" class="${w.channels.includes(i) ? "on" : ""}" data-ch="${i}">Kanal ${i + 1}</button>`).join("")}</div></div>` : ""}`;
+      ${multi ? `<div class="group"><div class="label">Which channels? Each one becomes its own camera.</div><div class="pills">${Array.from({ length: r.channels }, (_, i) => `<button type="button" class="${w.channels.includes(i) ? "on" : ""}" data-ch="${i}">Channel ${i + 1}</button>`).join("")}</div></div>` : ""}`;
     $$("[data-ch]", body).forEach(b => { b.onclick = () => { b.classList.toggle("on"); w.channels = $$("[data-ch].on", body).map(x => +x.dataset.ch); }; });
-    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Weiter</button>`;
+    foot.innerHTML = `<button class="btn" id="back">Back</button><span class="spacer"></span><button class="btn primary" id="next">Next</button>`;
     $("#back", foot).onclick = () => { w.step = 1; render(); };
-    $("#next", foot).onclick = () => { w.name = $("#f-name", body).value.trim() || w.name; if (multi && !w.channels.length) { toast("Bitte mindestens einen Kanal wählen"); return; } w.step = 4; render(); };
+    $("#next", foot).onclick = () => { w.name = $("#f-name", body).value.trim() || w.name; if (multi && !w.channels.length) { toast("Please choose at least one channel"); return; } w.step = 4; render(); };
   }
+
+  /* ---- step 4: how Alcedo works with the camera(s) */
   function settings() {
-    title.textContent = "Wie soll Alcedo arbeiten?";
+    title.textContent = "How should Alcedo work?";
     body.innerHTML = settingsHtml(w.s); bindSettings(body, w.s);
-    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera hinzufügen</button>`;
-    $("#back", foot).onclick = () => { w.step = 3; render(); };
+    const n = w.mode === "ha" ? w.keys.length : 1;
+    foot.innerHTML = `<button class="btn" id="back">Back</button><span class="spacer"></span><button class="btn primary" id="next">${n > 1 ? `Add ${n} cameras` : "Add camera"}</button>`;
+    $("#back", foot).onclick = () => { w.step = w.mode === "ha" ? 0 : 3; render(); };
     $("#next", foot).onclick = async ev => {
       const btn = ev.currentTarget; btn.disabled = true;
-      const base = { ...w.result.camera, ...settingsPayload(w.s) }, multi = w.result.type === "reolink" && w.result.channels > 1;
-      const cams = (multi ? w.channels : [0]).map(ch => {
-        const cam = { ...base, name: multi && w.channels.length > 1 ? `${w.name} Kanal ${ch + 1}` : w.name };
-        if (cam.type === "reolink") { cam.channel = ch; for (const k of ["rtsp_main", "rtsp_sub"]) if (cam[k]) cam[k] = cam[k].replace(/(Preview_)(\d{2})(_)/i, (_, a, __, c) => `${a}${String(ch + 1).padStart(2, "0")}${c}`); }
-        return cam;
-      });
-      try { const res = await api("ui/cameras", { method: "POST", body: { cameras: cams } }); w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500); }
-      catch (err) { btn.disabled = false; toast("Hinzufügen fehlgeschlagen: " + err.message); }
+      try {
+        let res;
+        if (w.mode === "ha") {
+          res = await api("ui/cameras/offers/add", { method: "POST", body: { keys: w.keys, settings: settingsPayload(w.s) } });
+        } else {
+          const base = { ...w.result.camera, ...settingsPayload(w.s) }, multi = w.result.type === "reolink" && w.result.channels > 1;
+          const cams = (multi ? w.channels : [0]).map(ch => {
+            const cam = { ...base, name: multi && w.channels.length > 1 ? `${w.name} Channel ${ch + 1}` : w.name };
+            if (cam.type === "reolink") { cam.channel = ch; for (const k of ["rtsp_main", "rtsp_sub"]) if (cam[k]) cam[k] = cam[k].replace(/(Preview_)(\d{2})(_)/i, (_, a, __, c) => `${a}${String(ch + 1).padStart(2, "0")}${c}`); }
+            return cam;
+          });
+          res = await api("ui/cameras", { method: "POST", body: { cameras: cams } });
+        }
+        w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500);
+      } catch (err) { btn.disabled = false; toast("Adding failed: " + err.message); }
     };
   }
   function done() {
-    title.textContent = "Fertig"; $$(".steps i", sheet).forEach(el => el.classList.add("on"));
-    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${esc(w.added.join(", ") || w.name)} ${w.added.length > 1 ? "werden" : "wird"} jetzt aufgenommen</b>
-      <div class="muted">Die Kameras starten in wenigen Sekunden. In Home Assistant erscheinen die neuen Entitäten automatisch.</div></div>`;
-    foot.innerHTML = `<button class="btn" id="again">Weitere Kamera</button><span class="spacer"></span><button class="btn primary" data-close>Fertig</button>`;
+    title.textContent = "Done"; $$(".steps i", sheet).forEach(el => el.classList.add("on"));
+    const names = w.added.join(", ") || w.name;
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo now records ${esc(names)}</b>
+      <div class="muted">The cameras start within a few seconds. Their entities appear in Home Assistant automatically.</div></div>`;
+    foot.innerHTML = `<button class="btn" id="again">Add another camera</button><span class="spacer"></span><button class="btn primary" data-close>Done</button>`;
     $("#again", foot).onclick = () => { sheet.close(); cameraWizard(); };
   }
   render();
@@ -997,62 +1069,62 @@ function cameraWizard() {
 
 /* ================================================================== AI guide (Ollama) */
 const RULE_PRESETS = [
-  { t: "Personen & fremde Fahrzeuge", p: "Alarm nur für Personen oder unbekannte Fahrzeuge auf dem Grundstück. Ignoriere Tiere, Schatten, Regen, Insekten, Scheinwerfer und Bäume im Wind." },
-  { t: "Nur Personen", p: "Alarm nur, wenn eine Person zu sehen ist. Ignoriere Fahrzeuge, Tiere, Schatten, Regen, Insekten und Bewegungen von Pflanzen." },
-  { t: "Alles außer Tieren", p: "Alarm bei Personen und Fahrzeugen. Ignoriere Tiere (Katzen, Vögel, Igel), Schatten, Regen, Insekten und Bäume im Wind." },
-  { t: "Haustür & Pakete", p: "Alarm, wenn eine Person an der Haustür steht oder ein Paket abgelegt bzw. weggenommen wird. Ignoriere Passanten auf dem Gehweg, Tiere und Schatten." },
+  { t: "People & unknown vehicles", p: "Alarm only for people or unknown vehicles on the property. Ignore animals, shadows, rain, insects, headlights and trees moving in the wind." },
+  { t: "People only", p: "Alarm only if a person is visible. Ignore vehicles, animals, shadows, rain, insects and moving plants." },
+  { t: "Everything but animals", p: "Alarm for people and vehicles. Ignore animals (cats, birds, hedgehogs), shadows, rain, insects and trees moving in the wind." },
+  { t: "Front door & parcels", p: "Alarm if a person stands at the front door or a parcel is dropped off or taken away. Ignore people passing by on the pavement, animals and shadows." },
 ];
 async function aiGuide() {
   let cfg;
-  try { cfg = await api("ui/ai"); } catch (err) { toast("KI-Einstellungen nicht erreichbar: " + err.message); return; }
+  try { cfg = await api("ui/ai"); } catch (err) { toast("AI settings not available: " + err.message); return; }
   const a = { url: cfg.url, provider: cfg.provider || "ollama", server: null, servers: [], model: cfg.model, prompt: cfg.prompt || RULE_PRESETS[0].p,
-    language: cfg.language || "de", strict: cfg.min_confidence || 0.6, enabled: true, recommended: cfg.recommended || [] };
+    language: cfg.url && cfg.model ? cfg.language || "en" : "en", strict: cfg.min_confidence || 0.6, enabled: true, recommended: cfg.recommended || [] };
   let polling = null;
-  const sheet = openSheet(`<header><h3>${icon("spark")} KI-Prüfung einrichten</h3><button class="x" data-close>${icon("x")}</button></header>
+  const sheet = openSheet(`<header><h3>${icon("spark")} Set up AI review</h3><button class="x" data-close>${icon("x")}</button></header>
     <div class="steps">${"<i></i>".repeat(6)}</div><div class="content" id="ai-body"></div><footer id="ai-foot"></footer>`, false, () => clearInterval(polling));
   const body = $("#ai-body", sheet), foot = $("#ai-foot", sheet);
   const go = n => { clearInterval(polling); $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= n)); [intro, findServer, pickModel, rules, test, save][n](); };
   const nav = (back, nextText, nextFn, disabled = false) => {
-    foot.innerHTML = `${back !== null ? `<button class="btn" id="back">Zurück</button>` : `<button class="btn" data-close>Abbrechen</button>`}<span class="spacer"></span>${nextText ? `<button class="btn primary" id="next" ${disabled ? "disabled" : ""}>${nextText}</button>` : ""}`;
+    foot.innerHTML = `${back !== null ? `<button class="btn" id="back">Back</button>` : `<button class="btn" data-close>Cancel</button>`}<span class="spacer"></span>${nextText ? `<button class="btn primary" id="next" ${disabled ? "disabled" : ""}>${nextText}</button>` : ""}`;
     if (back !== null) $("#back", foot).onclick = () => go(back);
     if (nextText) $("#next", foot).onclick = nextFn;
   };
   const useServer = s => { a.server = s; a.url = s.url; a.provider = s.provider; };
   function intro() {
     body.innerHTML = `<div class="found glass"><div class="big" style="background:rgba(40,190,230,.16);color:var(--teal)">${icon("spark")}</div>
-        <div><b style="font-size:16px">Ein Sprachmodell schaut sich jeden Alarm an</b><div class="muted small">Es sieht die Bilder, entscheidet nach deinen Regeln (z. B. „Katzen ignorieren“) und beschreibt in einem Satz, was passiert ist. Alles läuft lokal – kein Bild verlässt dein Netzwerk.</div></div></div>
-      <div class="muted">Läuft Ollama bei dir schon?</div>
-      <div class="choices"><button class="choice on" data-has="yes"><span class="ic">✅</span><b>Ja, Ollama läuft</b><span>Alcedo sucht den Server selbst</span></button>
-        <button class="choice" data-has="no"><span class="ic">🧭</span><b>Nein, noch nicht</b><span>Kurze Anleitung zur Installation</span></button></div>
+        <div><b style="font-size:16px">A vision model looks at every alarm</b><div class="muted small">It sees the pictures, decides by your rules (e.g. "ignore cats") and describes in one sentence what happened. Everything runs locally – no picture leaves your network.</div></div></div>
+      <div class="muted">Is Ollama already running?</div>
+      <div class="choices"><button class="choice on" data-has="yes"><span class="ic">✅</span><b>Yes, Ollama runs</b><span>Alcedo finds the server by itself</span></button>
+        <button class="choice" data-has="no"><span class="ic">🧭</span><b>No, not yet</b><span>Short installation guide</span></button></div>
       <div id="install" hidden class="group">
-        <div class="glass list"><div class="row"><div class="ico blue">1</div><div class="grow"><b>In Home Assistant (am einfachsten)</b>
-          <span class="muted small">Einstellungen → Apps → App-Store → nach „Ollama“ suchen → installieren und starten. Für einen Mini-PC mit 8 GB RAM reicht das.</span></div></div>
-          <div class="row"><div class="ico brown">2</div><div class="grow"><b>Auf einem PC im Netzwerk (schneller mit Grafikkarte)</b>
-            <span class="muted small">Ollama von ollama.com installieren. Damit Home Assistant den PC erreicht, diese Umgebungsvariable setzen und Ollama neu starten:</span>
-            <div class="copy"><code>OLLAMA_HOST=0.0.0.0</code><button class="btn s" data-copy="OLLAMA_HOST=0.0.0.0">Kopieren</button></div>
-            <span class="faint small">Windows: Systemsteuerung → Umgebungsvariablen. Firewall: Port 11434 im Heimnetz erlauben.</span></div></div></div>
-        <div class="note small">Fertig installiert? Dann auf <b>Weiter</b> – das Modell lädt Alcedo im übernächsten Schritt für dich herunter.</div></div>`;
+        <div class="glass list"><div class="row"><div class="ico blue">1</div><div class="grow"><b>In Home Assistant (easiest)</b>
+          <span class="muted small">Settings → Apps → App store → search for "Ollama" → install and start. A mini PC with 8 GB RAM is enough.</span></div></div>
+          <div class="row"><div class="ico brown">2</div><div class="grow"><b>On a PC in your network (faster with a graphics card)</b>
+            <span class="muted small">Install Ollama from ollama.com. So that Home Assistant can reach the PC, set this environment variable and restart Ollama:</span>
+            <div class="copy"><code>OLLAMA_HOST=0.0.0.0</code><button class="btn s" data-copy="OLLAMA_HOST=0.0.0.0">Copy</button></div>
+            <span class="faint small">Windows: Control Panel → Environment variables. Firewall: allow port 11434 in your home network.</span></div></div></div>
+        <div class="note small">Installed? Then press <b>Next</b> – Alcedo downloads the model for you two steps later.</div></div>`;
     $$("[data-has]", body).forEach(b => { b.onclick = () => { $$("[data-has]", body).forEach(x => x.classList.toggle("on", x === b)); $("#install", body).hidden = b.dataset.has !== "no"; }; });
-    $$("[data-copy]", body).forEach(b => { b.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Kopiert"), () => {}); }; });
-    nav(null, "Weiter", () => go(1));
+    $$("[data-copy]", body).forEach(b => { b.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Copied"), () => {}); }; });
+    nav(null, "Next", () => go(1));
   }
   async function findServer() {
-    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo sucht deinen KI-Server …</b><div class="muted small">Home-Assistant-Apps, der Home-Assistant-Rechner und die zuletzt genutzte Adresse</div></div>`;
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo is looking for your AI server …</b><div class="muted small">Home Assistant apps, the Home Assistant host and the last used address</div></div>`;
     nav(0, null);
     try { a.servers = await api("ui/ai/discover", { method: "POST", body: { url: a.url } }); } catch { a.servers = []; }
     if (!a.server && a.servers.length) useServer(a.servers.find(s => s.url === a.url) || a.servers[0]);
     renderServers();
   }
   function renderServers(error = "") {
-    body.innerHTML = `${a.servers.length ? `<div class="muted small" style="font-weight:650">Gefunden</div><div class="models">${a.servers.map((s, i) => `
+    body.innerHTML = `${a.servers.length ? `<div class="muted small" style="font-weight:650">Found</div><div class="models">${a.servers.map((s, i) => `
         <div class="model${a.server && a.server.url === s.url ? " on" : ""}" data-srv="${i}" style="cursor:pointer"><div class="ico">${icon("spark")}</div>
-          <div class="grow"><b>${s.provider === "ollama" ? "Ollama" : "OpenAI-kompatibel"} ${esc(s.version)}</b><span class="muted small">${esc(s.url)} · ${s.models.filter(m => m.vision).length} Bild-Modell(e) installiert</span></div>
+          <div class="grow"><b>${s.provider === "ollama" ? "Ollama" : "OpenAI compatible"} ${esc(s.version)}</b><span class="muted small">${esc(s.url)} · ${s.models.filter(m => m.vision).length} vision model(s) installed</span></div>
           ${a.server && a.server.url === s.url ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>`
-      : `<div class="note warn">Kein KI-Server gefunden. Läuft Ollama? Bei einem PC: ist <code>OLLAMA_HOST=0.0.0.0</code> gesetzt und Port 11434 in der Firewall offen?</div>`}
+      : `<div class="note warn">No AI server found. Is Ollama running? On a PC: is <code>OLLAMA_HOST=0.0.0.0</code> set and port 11434 open in the firewall?</div>`}
       ${error ? `<div class="note bad">${esc(error)}</div>` : ""}
-      <div class="muted small" style="font-weight:650">Oder Adresse selbst eingeben</div>
-      <div style="display:flex;gap:8px;align-items:center"><label class="field" style="flex:1"><input id="srv-url" placeholder="z. B. 192.168.1.50 oder http://ollama:11434"></label>
-        <button class="btn" id="srv-check">Prüfen</button></div>`;
+      <div class="muted small" style="font-weight:650">Or enter the address</div>
+      <div style="display:flex;gap:8px;align-items:center"><label class="field" style="flex:1"><input id="srv-url" placeholder="e.g. 192.168.1.50 or http://ollama:11434"></label>
+        <button class="btn" id="srv-check">Check</button></div>`;
     $$("[data-srv]", body).forEach(el => { el.onclick = () => { useServer(a.servers[+el.dataset.srv]); renderServers(); }; });
     $("#srv-check", body).onclick = async () => {
       const url = $("#srv-url", body).value.trim(); if (!url) return;
@@ -1060,99 +1132,99 @@ async function aiGuide() {
       try {
         const s = await api("ui/ai/check", { method: "POST", body: { url } });
         if (s.ok) { a.servers = [s, ...a.servers.filter(x => x.url !== s.url)]; useServer(s); renderServers(); }
-        else renderServers(`Unter ${s.url} antwortet kein KI-Server.`);
+        else renderServers(`No AI server answers at ${s.url}.`);
       } catch (err) { renderServers(err.message); }
     };
-    nav(0, "Weiter", () => go(2), !a.server);
+    nav(0, "Next", () => go(2), !a.server);
   }
   function pickModel() {
     const s = a.server, vision = s.models.filter(m => m.vision), other = s.models.filter(m => !m.vision);
     if (!vision.find(m => m.name === a.model)) a.model = vision[0] ? vision[0].name : "";
     const installed = new Set(s.models.map(m => m.name));
     const todo = a.recommended.filter(r => !installed.has(r.name));
-    body.innerHTML = `<div class="muted">Das Modell muss <b>Bilder verstehen</b> können. ${vision.length ? "Wähle ein installiertes Modell oder lade ein empfohlenes herunter." : "Auf dem Server ist noch keines – lade ein empfohlenes herunter:"}</div>
+    body.innerHTML = `<div class="muted">The model has to <b>understand pictures</b>. ${vision.length ? "Pick an installed model or download a recommended one." : "There is none on the server yet – download a recommended one:"}</div>
       ${vision.length ? `<div class="models">${vision.map(m => `<div class="model${a.model === m.name ? " on" : ""}" data-m="${esc(m.name)}" style="cursor:pointer">
-          <div class="grow"><b>${esc(m.name)}</b><span class="muted small">installiert${m.size_gb ? ` · ${m.size_gb} GB` : ""} · versteht Bilder</span></div>${a.model === m.name ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>` : ""}
-      ${s.provider === "ollama" && todo.length ? `<div class="muted small" style="font-weight:650">Empfohlen zum Herunterladen</div><div class="models">${todo.map(r => `
-        <div class="model"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${esc(r.note)} · ${r.size_gb} GB · ab ${r.ram_gb} GB RAM · ${esc(r.speed)}</span>
+          <div class="grow"><b>${esc(m.name)}</b><span class="muted small">installed${m.size_gb ? ` · ${m.size_gb} GB` : ""} · understands pictures</span></div>${a.model === m.name ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>` : ""}
+      ${s.provider === "ollama" && todo.length ? `<div class="muted small" style="font-weight:650">Recommended downloads</div><div class="models">${todo.map(r => `
+        <div class="model"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${esc(r.note)} · ${r.size_gb} GB · from ${r.ram_gb} GB RAM · ${esc(r.speed)}</span>
           <div class="bar-p" data-bar="${esc(r.name)}" hidden><i></i></div><span class="faint small" data-st="${esc(r.name)}"></span></div>
-          <button class="btn s" data-pull="${esc(r.name)}">Laden</button></div>`).join("")}</div>` : ""}
-      ${other.length ? `<div class="faint small">Nicht geeignet (verstehen keine Bilder): ${other.map(m => esc(m.name)).join(", ")}</div>` : ""}`;
+          <button class="btn s" data-pull="${esc(r.name)}">Download</button></div>`).join("")}</div>` : ""}
+      ${other.length ? `<div class="faint small">Not suitable (cannot see pictures): ${other.map(m => esc(m.name)).join(", ")}</div>` : ""}`;
     $$("[data-m]", body).forEach(el => { el.onclick = () => { a.model = el.dataset.m; pickModel(); }; });
     $$("[data-pull]", body).forEach(b => { b.onclick = async () => {
       const name = b.dataset.pull, bar = $$("[data-bar]", body).find(x => x.dataset.bar === name), st = $$("[data-st]", body).find(x => x.dataset.st === name);
-      b.disabled = true; b.textContent = "Lädt …"; bar.hidden = false;
-      try { await api("ui/ai/pull", { method: "POST", body: { url: a.url, model: name } }); } catch (err) { toast(err.message); b.disabled = false; b.textContent = "Laden"; return; }
+      b.disabled = true; b.textContent = "Loading …"; bar.hidden = false;
+      try { await api("ui/ai/pull", { method: "POST", body: { url: a.url, model: name } }); } catch (err) { toast(err.message); b.disabled = false; b.textContent = "Download"; return; }
       clearInterval(polling);
       polling = setInterval(async () => {
         const job = await api(`ui/ai/pull?url=${enc(a.url)}&model=${enc(name)}`).catch(() => null); if (!job) return;
         const p = job.total ? Math.round(job.completed / job.total * 100) : 0;
         $("i", bar).style.width = p + "%";
-        st.textContent = job.state === "running" ? `${job.status}${job.total ? ` · ${p} % von ${(job.total / 1e9).toFixed(1)} GB` : ""}` : "";
+        st.textContent = job.state === "running" ? `${job.status}${job.total ? ` · ${p} % of ${(job.total / 1e9).toFixed(1)} GB` : ""}` : "";
         if (job.state === "done") {
-          clearInterval(polling); toast(`${name} ist bereit`);
+          clearInterval(polling); toast(`${name} is ready`);
           try { useServer(await api("ui/ai/check", { method: "POST", body: { url: a.url } })); } catch { /* keep */ }
           a.model = name; pickModel();
         }
-        if (job.state === "error") { clearInterval(polling); st.textContent = "Fehler: " + job.error; b.disabled = false; b.textContent = "Erneut"; }
+        if (job.state === "error") { clearInterval(polling); st.textContent = "Error: " + job.error; b.disabled = false; b.textContent = "Retry"; }
       }, 1500);
     }; });
-    nav(1, "Weiter", () => go(3), !a.model);
+    nav(1, "Next", () => go(3), !a.model);
   }
   function rules() {
-    const levels = [{ v: 0.4, t: "Locker", d: "lieber ein Alarm zu viel" }, { v: 0.6, t: "Ausgewogen", d: "empfohlen" }, { v: 0.8, t: "Streng", d: "nur wenn sehr sicher" }];
-    body.innerHTML = `<div class="group"><div class="label">Wann ist es ein Alarm?</div><div class="pills">${RULE_PRESETS.map((r, i) => `<button data-rp="${i}" class="${a.prompt === r.p ? "on" : ""}">${esc(r.t)}</button>`).join("")}</div>
-        <label class="field"><textarea id="rules">${esc(a.prompt)}</textarea><small>In normalen Worten – das Modell hält sich daran.</small></label></div>
-      <div class="group"><div class="label">Wie sicher muss die KI sein?</div><div class="choices">${levels.map(l => `<button class="choice${Math.abs(a.strict - l.v) < 0.05 ? " on" : ""}" data-lv="${l.v}"><b>${l.t}</b><span>${l.d}</span></button>`).join("")}</div></div>
-      <div class="group"><div class="label">Sprache der Beschreibung</div><div class="seg" id="lang"><button data-l="de">Deutsch</button><button data-l="en">English</button></div></div>`;
+    const levels = [{ v: 0.4, t: "Relaxed", d: "rather one alarm too many" }, { v: 0.6, t: "Balanced", d: "recommended" }, { v: 0.8, t: "Strict", d: "only when very sure" }];
+    body.innerHTML = `<div class="group"><div class="label">When is it an alarm?</div><div class="pills">${RULE_PRESETS.map((r, i) => `<button data-rp="${i}" class="${a.prompt === r.p ? "on" : ""}">${esc(r.t)}</button>`).join("")}</div>
+        <label class="field"><textarea id="rules">${esc(a.prompt)}</textarea><small>In plain words – the model follows them.</small></label></div>
+      <div class="group"><div class="label">How sure does the AI have to be?</div><div class="choices">${levels.map(l => `<button class="choice${Math.abs(a.strict - l.v) < 0.05 ? " on" : ""}" data-lv="${l.v}"><b>${l.t}</b><span>${l.d}</span></button>`).join("")}</div></div>
+      <div class="group"><div class="label">Language of the description</div><div class="seg" id="lang"><button data-l="en">English</button><button data-l="de">Deutsch</button></div></div>`;
     $$("[data-rp]", body).forEach(b => { b.onclick = () => { a.prompt = RULE_PRESETS[+b.dataset.rp].p; $("#rules", body).value = a.prompt; $$("[data-rp]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
     $("#rules", body).oninput = ev => { a.prompt = ev.target.value; };
     $$("[data-lv]", body).forEach(b => { b.onclick = () => { a.strict = +b.dataset.lv; $$("[data-lv]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
     $$("#lang button", body).forEach(b => { b.classList.toggle("on", b.dataset.l === a.language); b.onclick = () => { a.language = b.dataset.l; $$("#lang button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
-    nav(2, "Weiter", () => go(4));
+    nav(2, "Next", () => go(4));
   }
   function test() {
     const cams = (INFO?.cameras || []).filter(c => c.live);
     let camId = cams[0] ? cams[0].id : null;
-    body.innerHTML = `<div class="muted">Probiere es mit einem aktuellen Bild aus. Das erste Mal dauert länger – das Modell wird dabei in den Speicher geladen.</div>
+    body.innerHTML = `<div class="muted">Try it with a current picture. The first time takes longer – the model is loaded into memory.</div>
       ${cams.length ? `<div class="pills">${cams.map((c, i) => `<button data-c="${esc(c.id)}" class="${i ? "" : "on"}">${esc(c.name)}</button>`).join("")}</div>
       <div class="two" style="align-items:start"><img class="viewer" id="timg" src="${snapUrl(cams[0])}" alt="">
-        <div class="group" id="tres"><button class="btn primary" id="trun">${icon("spark")} Jetzt testen</button></div></div>`
-      : `<div class="note">Noch keine Kamera – den Test kannst du später nachholen.</div>`}`;
+        <div class="group" id="tres"><button class="btn primary" id="trun">${icon("spark")} Test now</button></div></div>`
+      : `<div class="note">No camera yet – you can test later.</div>`}`;
     $$("[data-c]", body).forEach(b => { b.onclick = () => { camId = b.dataset.c; $$("[data-c]", body).forEach(x => x.classList.toggle("on", x === b)); $("#timg", body).src = snapUrl({ id: camId }); }; });
     const run = $("#trun", body);
     if (run) run.onclick = async () => {
       run.disabled = true;
       const res = $("#tres", body);
       $$(".note", res).forEach(n => n.remove());
-      res.insertAdjacentHTML("beforeend", `<div class="scan" id="tspin" style="padding:8px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div><span class="muted small">Die KI schaut sich das Bild an …</span></div>`);
+      res.insertAdjacentHTML("beforeend", `<div class="scan" id="tspin" style="padding:8px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div><span class="muted small">The AI is looking at the picture …</span></div>`);
       try {
         const v = await api("ui/ai/test", { method: "POST", body: { url: a.url, provider: a.provider, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict, camera: camId } });
         $("#tspin", body)?.remove();
-        res.insertAdjacentHTML("beforeend", v.error ? `<div class="note bad">Die KI hat nicht geantwortet: ${esc(v.error)}<br><span class="small">Läuft das Modell? Ist genug Arbeitsspeicher frei?</span></div>`
-          : `<div class="note ${v.confirmed ? "warn" : "ok"}"><b>${v.confirmed ? "Das wäre ein Alarm" : "Kein Alarm"}</b><div style="margin-top:4px">${esc(v.description)}</div>
-             <div class="faint small" style="margin-top:6px">Sicherheit ${Math.round(v.confidence * 100)} % · ${v.seconds} s · ${esc(v.model)}</div></div>`);
+        res.insertAdjacentHTML("beforeend", v.error ? `<div class="note bad">The AI did not answer: ${esc(v.error)}<br><span class="small">Is the model running? Is there enough free memory?</span></div>`
+          : `<div class="note ${v.confirmed ? "warn" : "ok"}"><b>${v.confirmed ? "This would be an alarm" : "No alarm"}</b><div style="margin-top:4px">${esc(v.description)}</div>
+             <div class="faint small" style="margin-top:6px">Confidence ${Math.round(v.confidence * 100)} % · ${v.seconds} s · ${esc(v.model)}</div></div>`);
       } catch (err) { $("#tspin", body)?.remove(); res.insertAdjacentHTML("beforeend", `<div class="note bad">${esc(err.message)}</div>`); }
-      run.disabled = false; run.innerHTML = `${icon("spark")} Noch einmal`;
+      run.disabled = false; run.innerHTML = `${icon("spark")} Again`;
     };
-    nav(3, "Weiter", () => go(5));
+    nav(3, "Next", () => go(5));
   }
   function save() {
     body.innerHTML = `<div class="glass list">
         <div class="row"><div class="grow"><b>Server</b><span class="muted small">${esc(a.url)}</span></div></div>
-        <div class="row"><div class="grow"><b>Modell</b><span class="muted small">${esc(a.model)}</span></div></div>
-        <div class="row"><div class="grow"><b>Regeln</b><span class="muted small">${esc(a.prompt)}</span></div></div>
-        <div class="row"><div class="grow"><b>KI-Prüfung aktiv</b><span class="muted small">Jeder Alarm wird geprüft. Fällt die KI aus, bleibt der Alarm sicherheitshalber bestehen.</span></div>
+        <div class="row"><div class="grow"><b>Model</b><span class="muted small">${esc(a.model)}</span></div></div>
+        <div class="row"><div class="grow"><b>Rules</b><span class="muted small">${esc(a.prompt)}</span></div></div>
+        <div class="row"><div class="grow"><b>AI review on</b><span class="muted small">Every alarm is reviewed. If the AI fails, the alarm stays to be on the safe side.</span></div>
           <label class="switch"><input type="checkbox" id="en" checked><span></span></label></div></div>`;
     $("#en", body).onchange = ev => { a.enabled = ev.target.checked; };
-    nav(4, "Speichern", async ev => {
+    nav(4, "Save", async ev => {
       const btn = ev.currentTarget; btn.disabled = true;
       try {
         await api("ui/ai/save", { method: "POST", body: { enabled: a.enabled, provider: a.provider, url: a.url, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict } });
-        body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${a.enabled ? "Die KI prüft ab jetzt jeden Alarm" : "Gespeichert"}</b><div class="muted">Die Kameras starten dafür kurz neu.</div></div>`;
-        foot.innerHTML = `<span class="spacer"></span><button class="btn primary" data-close>Fertig</button>`;
+        body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${a.enabled ? "The AI now reviews every alarm" : "Saved"}</b><div class="muted">The cameras restart briefly for this.</div></div>`;
+        foot.innerHTML = `<span class="spacer"></span><button class="btn primary" data-close>Done</button>`;
         setTimeout(refresh, 3000);
-      } catch (err) { btn.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+      } catch (err) { btn.disabled = false; toast("Saving failed: " + err.message); }
     });
   }
   go(cfg.url && cfg.model ? 1 : 0);
@@ -1162,7 +1234,7 @@ async function aiGuide() {
 async function refresh() {
   try {
     await loadInfo();
-    if (VIEW === "live") { await loadEvents(12); renderLive(); }
+    if (VIEW === "live") { await Promise.all([loadEvents(12), loadOffers()]); renderLive(); }
     else if (VIEW === "events") { await loadEvents(100); renderEvents(); }
     else if (VIEW === "settings") renderSettings();
     else if (VIEW === "timeline") await renderTimeline();

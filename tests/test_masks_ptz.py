@@ -263,3 +263,87 @@ def test_settings_and_stream_api(tmp_path):
             await client.close()
 
     asyncio.run(run())
+
+
+def test_offers_from_home_assistant(tmp_path):
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from alcedo.api import Api
+    from alcedo.managed import ManagedCameras
+    from alcedo.offers import Offers
+
+    class App:
+        api_key = "k"
+
+        def __init__(self) -> None:
+            self.offers = Offers()
+            self.managed = ManagedCameras(tmp_path / "cameras.json")
+            self.cfg = parse_options({"cameras": []})
+            self.cameras = {}
+            self.reloads = 0
+
+        def request_reload(self, delay: float = 1.0) -> None:
+            self.reloads += 1
+
+    offers = [
+        {
+            "key": "reolink:e1:0",
+            "name": "Einfahrt",
+            "origin": "reolink",
+            "address": "192.168.1.20",
+            "camera": {
+                "name": "Einfahrt",
+                "type": "reolink",
+                "host": "192.168.1.20",
+                "password": "pw",
+            },
+        },
+        {
+            "key": "ring:d1",
+            "name": "Haustür",
+            "origin": "ring_mqtt",
+            "address": "rtsp://ring:8554/x_live",
+            "camera": {
+                "name": "Haustür",
+                "type": "ring",
+                "rtsp_main": "rtsp://ring:8554/x_live",
+                "record": "on_demand",
+                "detect": "off",
+            },
+        },
+        {"key": "bad", "name": "x", "camera": {"name": "x"}},  # no stream: skipped
+    ]
+
+    async def run() -> None:
+        app = App()
+        api = Api(app)
+        web_app = web.Application(middlewares=[api._token_middleware])
+        api._routes(web_app, "/api")
+        client = TestClient(TestServer(web_app))
+        await client.start_server()
+        h = {"Authorization": "Bearer k"}
+        try:
+            r = await client.post("/api/cameras/offers", json={"cameras": offers}, headers=h)
+            assert (await r.json()) == {"stored": 2}
+            listed = await (await client.get("/api/cameras/offers", headers=h)).json()
+            assert [c["name"] for c in listed["cameras"]] == ["Einfahrt", "Haustür"]
+            assert "camera" not in listed["cameras"][0]  # no logins leave the app
+            body = {
+                "keys": ["reolink:e1:0", "ring:d1"],
+                "settings": {"capture": "images", "record": "events", "detect": "motion"},
+            }
+            r = await client.post("/api/cameras/offers/add", json=body, headers=h)
+            assert (await r.json())["added"] == ["Einfahrt", "Haustür"] and app.reloads == 1
+            reolink, ring = app.managed.load()
+            assert reolink["capture"] == "images" and reolink["detect"] == "motion"
+            assert reolink["ha_entity"] == "reolink:e1:0" and reolink["password"] == "pw"
+            assert ring["record"] == "on_demand" and ring["detect"] == "off"  # Ring keeps its mode
+            again = await client.post("/api/cameras/offers/add", json=body, headers=h)
+            assert again.status == 404
+        finally:
+            await client.close()
+
+    asyncio.run(run())

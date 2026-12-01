@@ -30,7 +30,7 @@ Cameras that already exist in Home Assistant do not have to be entered here agai
 - **Generic camera / ONVIF / other RTSP cameras**: the stream URL that Home Assistant uses. INSTAR (`/11`) and ring-mqtt (`:8554/…_live`) are recognised automatically.
 - **ring-mqtt**: the *Stream Source* of the camera info sensor.
 
-Confirm under *Settings → Devices & services → Discovered*, or choose *Alcedo NVR → Configure → Take over cameras from Home Assistant*. Taken-over cameras are stored in `/data/cameras.json` (readable by the app only, part of the app backup) and appear in the log as `source=ha`. When cameras are added or removed, the app restarts its cameras internally for a few seconds. Remove them via *Configure → Remove taken-over cameras*.
+The easiest way is the web UI: *Add camera* lists these cameras directly (tick and take over), and the live page shows how many were found. Alternatively confirm under *Settings → Devices & services → Discovered*, or choose *Alcedo NVR → Configure → Take over cameras from Home Assistant*. Taken-over cameras are stored in `/data/cameras.json` (readable by the app only, part of the app backup) and appear in the log as `source=ha`. When cameras are added or removed, the app restarts its cameras internally for a few seconds. Remove them via *Configure → Remove taken-over cameras*.
 
 Cameras that are **not** in Home Assistant can be added with the guide of the integration (*Alcedo NVR → Configure → Add a camera manually*): enter name, address and login - the app recognises Reolink, INSTAR and other RTSP cameras itself and finds the stream path.
 
