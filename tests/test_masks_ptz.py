@@ -1,0 +1,265 @@
+"""Privacy masks, PTZ parsing, web UI settings and AI helpers (no cameras needed)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "alcedo_nvr" / "rootfs" / "app"))
+
+from alcedo.config import parse_options
+from alcedo.live import LiveStreams
+from alcedo.masks import Mask, Position, active_masks, drawbox_filter, view_matches
+from alcedo.media import Recorder
+from alcedo.ollama import RECOMMENDED, is_vision_name
+from alcedo.ptz import (
+    InstarPtz,
+    OrientationTracker,
+    ReolinkPtz,
+    controller_for,
+    parse_reolink_position,
+    parse_reolink_presets,
+)
+from alcedo.settings import Settings, validate_llm, validate_masks
+
+ALWAYS = Mask("a", "Nachbar", ((0.0, 0.0, 0.5, 0.25),))
+BOUND = Mask(
+    "b", "Fenster", ((0.6, 0.1, 0.2, 0.2),), view={"pan": 1000, "tilt": 200, "tolerance": 30}
+)
+PRESET = Mask("c", "Garten", ((0.1, 0.5, 0.2, 0.2),), view={"preset": "2", "tolerance": 30})
+
+
+def test_view_matches():
+    assert view_matches(BOUND.view, Position(pan=1020, tilt=190))
+    assert not view_matches(BOUND.view, Position(pan=1100, tilt=200))
+    assert not view_matches(BOUND.view, Position(pan=1000, tilt=260))
+    assert view_matches(PRESET.view, Position(preset="2"))
+    assert not view_matches(PRESET.view, Position(preset="3"))
+    assert not view_matches(PRESET.view, Position(pan=10))  # INSTAR view, Reolink position
+
+
+def test_active_masks():
+    masks = (ALWAYS, BOUND, PRESET)
+    assert active_masks(masks, Position(pan=1000, tilt=200)) == (ALWAYS, BOUND)
+    assert active_masks(masks, Position(pan=3000, tilt=0)) == (ALWAYS,)
+    # orientation unknown: bound masks follow the policy
+    assert active_masks(masks, None, "apply") == masks
+    assert active_masks(masks, None, "skip") == (ALWAYS,)
+    assert active_masks((), Position(pan=1)) == ()
+
+
+def test_drawbox_filter():
+    chain = drawbox_filter((ALWAYS, BOUND))
+    assert chain.count("drawbox=") == 2
+    assert "x=iw*0.0:y=ih*0.0:w=iw*0.5:h=ih*0.25:color=black:t=fill" in chain
+    assert drawbox_filter(()) == ""
+
+
+def test_recorder_reencodes_only_with_masks(tmp_path):
+    plain = Recorder("c", "rtsp://h/x", tmp_path, 10, lambda *_: None)._args()
+    assert plain[plain.index("-c:v") + 1] == "copy"
+    masked = Recorder("c", "rtsp://h/x", tmp_path, 10, lambda *_: None, "drawbox=x=0")._args()
+    assert masked[masked.index("-c:v") + 1] == "libx264" and "drawbox=x=0" in masked
+    assert "expr:gte(t,n_forced*10)" in masked
+
+
+def test_live_args_include_masks():
+    args = LiveStreams().args("rtsp://h/sub", (ALWAYS,), 1280)
+    chain = args[args.index("-vf") + 1]
+    assert chain.startswith("fps=6,drawbox=") and chain.endswith("scale='min(1280,iw)':-2")
+    assert args[args.index("-f") + 1] == "mpjpeg"
+
+
+def test_validate_masks():
+    masks = validate_masks(
+        [{"name": "Zone", "rects": [[0.9, 0.9, 0.5, 0.5], [0, 0, 0.001, 0.5]], "view": None}]
+    )
+    assert masks[0]["rects"] == [[0.9, 0.9, 0.1, 0.1]]  # clipped, tiny one dropped
+    assert masks[0]["view"] is None and len(masks[0]["id"]) == 6
+    bound = validate_masks([{"id": "x1", "rects": [[0, 0, 1, 1]], "view": {"pan": 5, "tilt": 6}}])
+    assert bound[0]["view"] == {"pan": 5.0, "tilt": 6.0, "tolerance": 40.0}
+    for bad in (
+        [{"rects": []}],
+        [{"rects": [[0, 0, 2, 1]]}],
+        [{"rects": [[0, 0, 0.5, 0.5]], "view": {"tilt": 1}}],
+        [{"id": "../x", "rects": [[0, 0, 0.5, 0.5]]}],
+    ):
+        with pytest.raises(ValueError):
+            validate_masks(bad)
+
+
+def test_validate_llm():
+    assert validate_llm({"url": "http://10.0.0.2:11434/", "model": "qwen2.5vl:3b", "x": 1}) == {
+        "url": "http://10.0.0.2:11434",
+        "model": "qwen2.5vl:3b",
+    }
+    for bad in ({"url": "ftp://x"}, {"provider": "cloud"}, {"min_confidence": 2}, {"model": "a b"}):
+        with pytest.raises(ValueError):
+            validate_llm(bad)
+
+
+def test_settings_roundtrip_and_parse(tmp_path):
+    store = Settings(tmp_path / "settings.json")
+    assert store.load() == {"llm": {}, "cameras": {}}
+    store.update_llm({"enabled": True, "url": "http://ai:11434", "model": "gemma3:4b"})
+    store.update_camera(
+        "einfahrt",
+        {"ptz": "on", "mask_unknown": "skip", "masks": [{"id": "m1", "rects": [[0, 0, 0.5, 0.5]]}]},
+    )
+    options = {
+        "cameras": [{"name": "Einfahrt", "type": "reolink", "host": "h"}],
+        "llm_url": "http://old:11434",
+        "llm_model": "x",
+    }
+    cfg = parse_options(options, [], store.load())
+    assert cfg.llm.url == "http://ai:11434" and cfg.llm.model == "gemma3:4b" and cfg.llm.enabled
+    cam = cfg.cameras[0]
+    assert cam.ptz == "on" and cam.mask_unknown == "skip" and cam.masks[0].id == "m1"
+    assert cam.public_dict()["masks"][0]["rects"] == [[0, 0, 0.5, 0.5]]
+    with pytest.raises(ValueError):
+        store.update_camera("einfahrt", {"ptz": "maybe"})
+
+
+def test_reolink_parsers():
+    presets = [
+        {
+            "cmd": "GetPtzPreset",
+            "code": 0,
+            "value": {
+                "PtzPreset": [
+                    {"id": 0, "enable": 1, "name": "Tor"},
+                    {"id": 1, "enable": 0, "name": "unused"},
+                ]
+            },
+        }
+    ]
+    assert parse_reolink_presets(presets) == [{"id": "0", "name": "Tor"}]
+    assert parse_reolink_presets([{"code": 1}]) == []
+    pos = [
+        {"cmd": "GetPtzCurPos", "code": 0, "value": {"PtzCurPos": {"Ppos": 1200, "Tpos": 340}}},
+        {"cmd": "GetZoomFocus", "code": 0, "value": {"ZoomFocus": {"zoom": {"pos": 7}}}},
+    ]
+    assert parse_reolink_position(pos) == (1200.0, 340.0, 7.0)
+    assert parse_reolink_position([{"cmd": "GetPtzCurPos", "code": 1}]) == (None, None, None)
+
+
+def test_controller_for():
+    opts = {
+        "cameras": [
+            {"name": "R", "type": "reolink", "host": "h"},
+            {"name": "I", "type": "instar", "host": "i"},
+        ]
+    }
+    reolink, instar = parse_options(opts).cameras
+    assert isinstance(controller_for(None, reolink, "auto"), ReolinkPtz)
+    assert controller_for(None, reolink, "off") is None
+    assert controller_for(None, instar, "auto") is None  # INSTAR cannot be detected
+    assert isinstance(controller_for(None, instar, "on"), InstarPtz)
+
+
+def test_orientation_tracker_switches_masks():
+    opts = {"cameras": [{"name": "R", "type": "reolink", "host": "h"}]}
+    settings = {
+        "cameras": {
+            "r": {
+                "masks": [
+                    {"id": "a", "name": "A", "rects": [[0, 0, 0.5, 0.5]], "view": None},
+                    {
+                        "id": "b",
+                        "name": "B",
+                        "rects": [[0.5, 0.5, 0.2, 0.2]],
+                        "view": {"pan": 100, "tilt": 0, "tolerance": 10},
+                    },
+                ],
+                "mask_unknown": "skip",
+            }
+        }
+    }
+    cam = parse_options(opts, [], settings).cameras[0]
+    changes = []
+    tracker = OrientationTracker(
+        cam, controller_for(None, cam, "auto"), lambda c, m: changes.append(m)
+    )
+    assert tracker.needs_polling
+    assert [m.id for m in tracker.active] == ["a"]  # unknown + skip
+    tracker.set_position(Position(pan=105, tilt=0))
+    assert [m.id for m in tracker.active] == ["a", "b"] and len(changes) == 1
+    tracker.set_position(Position(pan=104, tilt=2))  # still there: no restart
+    assert len(changes) == 1
+    tracker.set_position(Position(pan=400, tilt=0))
+    assert [m.id for m in tracker.active] == ["a"] and len(changes) == 2
+
+
+def test_ai_helpers():
+    assert (
+        is_vision_name("qwen2.5vl:3b")
+        and is_vision_name("llava:7b")
+        and is_vision_name("gemma3:4b")
+    )
+    assert not is_vision_name("llama3.1:8b")
+    assert all(is_vision_name(m["name"]) for m in RECOMMENDED)
+
+
+def test_settings_and_stream_api(tmp_path):
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from alcedo.api import Api
+
+    class App:
+        api_key = "k"
+
+        def __init__(self) -> None:
+            self.settings = Settings(tmp_path / "settings.json")
+            self.reloads = 0
+            self.ptz: dict = {}
+            self.trackers: dict = {}
+            self.load()
+
+        def load(self) -> None:
+            opts = {"cameras": [{"name": "Tor", "rtsp_main": "rtsp://u:p@h/1"}]}
+            self.cfg = parse_options(opts, [], self.settings.load())
+            self.cameras = {c.id: c for c in self.cfg.cameras}
+
+        def request_reload(self, delay: float = 1.0) -> None:
+            self.reloads += 1
+
+        def active_masks(self, cam_id: str):
+            return ()
+
+    async def run() -> None:
+        app = App()
+        api = Api(app)
+        web_app = web.Application()
+        api._routes(web_app, "/ui")
+        web_app.router.add_get("/ui/cameras/{camera}/settings", api.camera_settings)
+        web_app.router.add_patch("/ui/cameras/{camera}/settings", api.camera_settings_update)
+        web_app.router.add_post("/ui/ai/save", api.ai_save)
+        web_app.router.add_get("/api/cameras/{camera}/stream", api.camera_stream)
+        client = TestClient(TestServer(web_app))
+        await client.start_server()
+        try:
+            assert (await client.get("/api/cameras/tor/stream")).status == 200
+            mask = {"masks": [{"name": "Nachbar", "rects": [[0, 0, 0.3, 0.3]], "view": None}]}
+            r = await client.patch("/ui/cameras/tor/settings", json=mask)
+            assert r.status == 200 and app.reloads == 1
+            bad = await client.patch("/ui/cameras/tor/settings", json={"masks": [{"rects": []}]})
+            assert bad.status == 400 and app.reloads == 1
+            app.load()
+            got = await (await client.get("/ui/cameras/tor/settings")).json()
+            assert got["masks"][0]["name"] == "Nachbar" and got["ptz"] == "auto"
+            # masked camera: the raw stream is refused
+            assert (await client.get("/api/cameras/tor/stream")).status == 409
+            assert (await (await client.get("/ui/cameras/tor/ptz")).json()) == {"supported": False}
+            r = await client.post("/ui/ai/save", json={"url": "192.168.1.5", "model": "gemma3:4b"})
+            saved = (await r.json())["saved"]
+            assert saved["url"] == "http://192.168.1.5:11434" and app.reloads == 2
+            assert (await client.post("/ui/ai/save", json={"url": "ftp://x"})).status == 400
+        finally:
+            await client.close()
+
+    asyncio.run(run())

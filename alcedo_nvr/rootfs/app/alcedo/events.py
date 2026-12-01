@@ -190,6 +190,7 @@ class EventManager:
         snapshot: SnapshotFn,
         publish: Publisher,
         recorder_status: Callable[[str, bool], None] | None = None,
+        recorder_filter: Callable[[str], str] | None = None,
     ) -> None:
         self._cfg = cfg
         self._cams = {c.id: c for c in cfg.cameras}
@@ -204,6 +205,7 @@ class EventManager:
         self.storage = Path(cfg.storage_path)
         self._recorder_status = recorder_status or (lambda _cam, _on: None)
         self._on_demand: dict[str, Recorder] = {}
+        self._recorder_filter = recorder_filter or (lambda _cam: "")  # privacy masks
 
     def active(self, camera_id: str) -> Event | None:
         return self._active.get(camera_id)
@@ -249,6 +251,7 @@ class EventManager:
                 self.segments_dir(camera_id),
                 self._cfg.segment_seconds,
                 self._recorder_status,
+                self._recorder_filter(camera_id),
             )
             rec.start()
             self._on_demand[camera_id] = rec

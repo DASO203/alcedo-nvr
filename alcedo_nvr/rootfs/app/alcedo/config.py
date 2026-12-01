@@ -9,6 +9,8 @@ import re
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from .masks import Mask
+
 OPTIONS_FILE = Path("/data/options.json")
 _SLUG = re.compile(r"[^a-z0-9_]+")
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
@@ -51,6 +53,10 @@ class CameraConfig:
     enabled: bool = True
     source: str = "config"  # config (app options) | ha (added from Home Assistant)
     ha_entity: str = ""  # Home Assistant entity / device the camera was taken from
+    ptz: str = "auto"  # auto | on | off (settings.json)
+    masks: tuple[Mask, ...] = ()  # privacy masks (settings.json)
+    mask_unknown: str = "apply"  # bound masks while the orientation is unknown
+    mask_recordings: bool = True  # also black out recordings (re-encodes)
 
     # ------------------------------------------------------------ stream urls
 
@@ -126,6 +132,13 @@ class CameraConfig:
             "detect": self.detect,
             "objects": list(self.objects),
             "motion_sensitivity": self.motion_sensitivity,
+            "ptz": self.ptz,
+            "masks": [
+                {"id": m.id, "name": m.name, "rects": [list(r) for r in m.rects], "view": m.view}
+                for m in self.masks
+            ],
+            "mask_unknown": self.mask_unknown,
+            "mask_recordings": self.mask_recordings,
             "enabled": self.enabled,
         }
 
@@ -191,12 +204,21 @@ def _default_detect(cam_type: str) -> str:
     return {"reolink": "camera", "instar": "camera", "ring": "off"}.get(cam_type, "motion")
 
 
-def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = None) -> AppConfig:
+def parse_options(
+    data: dict[str, Any],
+    managed: list[dict[str, Any]] | None = None,
+    settings: dict[str, Any] | None = None,
+) -> AppConfig:
     """Build the typed configuration from the Supervisor options.
 
     ``managed`` are the cameras added from Home Assistant (/data/cameras.json).
     They come after the option cameras, so existing camera ids never change.
+    ``settings`` (/data/settings.json, from the web UI) override the LLM options
+    and add PTZ / privacy masks per camera.
     """
+    settings = settings or {}
+    data = {**data, **{f"llm_{k}": v for k, v in (settings.get("llm") or {}).items()}}
+    extras = settings.get("cameras") or {}
     cameras: list[CameraConfig] = []
     used: set[str] = set()
     raws = [(raw, "config") for raw in data.get("cameras", [])]
@@ -209,6 +231,7 @@ def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = N
             n += 1
         used.add(cam_id)
         cam_type = raw.get("type", "generic")
+        extra = extras.get(cam_id, {})
         capture = raw.get("capture") if raw.get("capture") in CAPTURE_MODES else "both"
         record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
         if capture == "images":
@@ -235,6 +258,10 @@ def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = N
                 enabled=bool(raw.get("enabled", True)),
                 source=source,
                 ha_entity=raw.get("ha_entity") or "",
+                ptz=extra.get("ptz", "auto"),
+                masks=tuple(Mask.from_dict(m) for m in extra.get("masks", [])),
+                mask_unknown=extra.get("mask_unknown", "apply"),
+                mask_recordings=bool(extra.get("mask_recordings", True)),
             )
         )
     return AppConfig(
@@ -274,10 +301,12 @@ def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = N
 
 
 def load_options(
-    path: Path = OPTIONS_FILE, managed: list[dict[str, Any]] | None = None
+    path: Path = OPTIONS_FILE,
+    managed: list[dict[str, Any]] | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> AppConfig:
-    """Load options from disk (plus the cameras added from Home Assistant)."""
-    return parse_options(json.loads(path.read_text(encoding="utf-8")), managed)
+    """Load options from disk (plus cameras from HA and settings from the web UI)."""
+    return parse_options(json.loads(path.read_text(encoding="utf-8")), managed, settings)
 
 
 def redact(text: str, cfg: AppConfig) -> str:

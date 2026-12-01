@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import WSMsgType, web
 
+from .config import LlmConfig
+from .llm import LlmReviewer
+from .media import scale_jpeg
+from .ollama import RECOMMENDED, check_server, discover
 from .probe import ProbeError, probe_camera
+from .ptz import PtzError
 from .sources import instar_label
 
 if TYPE_CHECKING:
@@ -41,6 +46,7 @@ class Api:
         self._pending: set[asyncio.Task] = set()
         self._runners: list[web.AppRunner] = []
         self._probe_lock = asyncio.Lock()
+        self._ptz_caps: dict[str, tuple[float, dict[str, Any]]] = {}
 
     # --------------------------------------------------------------- push
 
@@ -63,6 +69,16 @@ class Api:
         ui = web.Application(middlewares=[self._ingress_middleware])
         ui.router.add_get("/", self.index)
         ui.router.add_get("/ui/key", self.api_key)
+        ui.router.add_get("/logo.png", self.logo)
+        ui.router.add_get("/ui/cameras/{camera}/settings", self.camera_settings)
+        ui.router.add_patch("/ui/cameras/{camera}/settings", self.camera_settings_update)
+        ui.router.add_get("/ui/ai", self.ai_info)
+        ui.router.add_post("/ui/ai/discover", self.ai_discover)
+        ui.router.add_post("/ui/ai/check", self.ai_check)
+        ui.router.add_post("/ui/ai/pull", self.ai_pull)
+        ui.router.add_get("/ui/ai/pull", self.ai_pull_status)
+        ui.router.add_post("/ui/ai/test", self.ai_test)
+        ui.router.add_post("/ui/ai/save", self.ai_save)
         self._routes(ui, "/ui")
 
         for application, port in ((api, 8765), (ui, 8099)):
@@ -98,6 +114,9 @@ class Api:
         r.add_post(f"{prefix}/cameras", self.cameras_add)
         r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
+        r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
+        r.add_get(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_info)
+        r.add_post(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_command)
         r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
         if prefix == "/api":
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
@@ -128,6 +147,233 @@ class Api:
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(WEB_DIR / "index.html")
+
+    async def logo(self, request: web.Request) -> web.StreamResponse:
+        return web.FileResponse(WEB_DIR / "logo.png", headers={"Cache-Control": "max-age=86400"})
+
+    # --------------------------------------------------------------- live / PTZ
+
+    async def camera_live(self, request: web.Request) -> web.StreamResponse:
+        """MJPEG live view (with the privacy masks that apply right now)."""
+        cam = self._camera(request)
+        if cam.type == "ring" and self.app.events.active(cam.id) is None:
+            raise web.HTTPConflict(text="Ring: live view only during an event (saves battery)")
+        url = cam.sub_url or cam.main_url
+        if not url:
+            raise web.HTTPNotFound(text="no stream")
+        try:
+            width = max(320, min(1920, int(request.query.get("width", 1280))))
+        except ValueError:
+            width = 1280
+        return await self.app.live.respond(
+            request, url, lambda: self.app.active_masks(cam.id), width
+        )
+
+    async def ptz_info(self, request: web.Request) -> web.Response:
+        cam = self._camera(request)
+        controller = self.app.ptz.get(cam.id)
+        if controller is None:
+            return web.json_response({"supported": False})
+        cached = self._ptz_caps.get(cam.id)
+        if cached is None or time.time() - cached[0] > 300:
+            try:
+                caps = await controller.capabilities()
+            except PtzError as err:
+                return web.json_response({"supported": False, "error": str(err)})
+            self._ptz_caps[cam.id] = (time.time(), caps)
+        else:
+            caps = cached[1]
+        tracker = self.app.trackers.get(cam.id)
+        if tracker is not None and controller is not None:
+            await tracker.refresh()
+        pos = tracker.position if tracker else None
+        return web.json_response(
+            {
+                **caps,
+                "position": None
+                if pos is None
+                else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
+                "masks_active": [m.id for m in self.app.active_masks(cam.id)],
+            }
+        )
+
+    async def ptz_command(self, request: web.Request) -> web.Response:
+        """Body: {action: move|stop|zoom|goto, direction, speed, preset}."""
+        cam = self._camera(request)
+        controller = self.app.ptz.get(cam.id)
+        if controller is None:
+            raise web.HTTPConflict(text="camera has no PTZ")
+        try:
+            body = await request.json()
+            action = body.get("action")
+            if action == "move":
+                await controller.move(str(body.get("direction")), int(body.get("speed", 32)))
+            elif action == "stop":
+                await controller.stop()
+            elif action == "zoom":
+                await controller.zoom_step("in" if body.get("direction") == "in" else "out")
+            elif action == "goto":
+                await controller.goto(str(body.get("preset")))
+            else:
+                raise web.HTTPBadRequest(text="unknown action")
+        except PtzError as err:
+            raise web.HTTPBadGateway(text=f"camera: {err}") from err
+        except (ValueError, TypeError) as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        tracker = self.app.trackers.get(cam.id)
+        if tracker is not None and action in ("stop", "goto"):
+            task = asyncio.create_task(self._settle(tracker, 3 if action == "goto" else 1))
+            self._pending.add(task)
+            task.add_done_callback(self._pending.discard)
+        return web.json_response({"ok": True})
+
+    async def _settle(self, tracker: Any, delay: float) -> None:
+        await asyncio.sleep(delay)  # wait until the camera stopped moving
+        await tracker.refresh()
+
+    # --------------------------------------------------------------- camera settings
+
+    async def camera_settings(self, request: web.Request) -> web.Response:
+        cam = self._camera(request)
+        return web.json_response(
+            {
+                **self.app.settings.load()["cameras"].get(cam.id, {}),
+                "ptz": cam.ptz,
+                "mask_unknown": cam.mask_unknown,
+                "mask_recordings": cam.mask_recordings,
+                "masks": cam.public_dict()["masks"],
+            }
+        )
+
+    async def camera_settings_update(self, request: web.Request) -> web.Response:
+        """Body: any of ptz, masks, mask_unknown, mask_recordings (works for every camera)."""
+        cam = self._camera(request)
+        try:
+            body = await request.json()
+            saved = await asyncio.to_thread(self.app.settings.update_camera, cam.id, body)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        _LOGGER.info("Camera %s settings changed: %s", cam.name, ", ".join(sorted(body)))
+        self.app.request_reload()
+        return web.json_response({"saved": saved, "restarting": True})
+
+    # --------------------------------------------------------------- AI guide
+
+    def _llm_from(self, body: dict[str, Any]) -> LlmConfig:
+        cfg = self.app.cfg.llm
+        return LlmConfig(
+            enabled=True,
+            provider=body.get("provider") or cfg.provider,
+            url=str(body.get("url") or cfg.url).rstrip("/"),
+            model=str(body.get("model") or cfg.model),
+            language=body.get("language") or cfg.language,
+            prompt=str(body.get("prompt") if body.get("prompt") is not None else cfg.prompt),
+            frames=1,
+            min_confidence=float(body.get("min_confidence", cfg.min_confidence)),
+            timeout=180,  # the first answer loads the model into memory
+        )
+
+    async def ai_info(self, request: web.Request) -> web.Response:
+        cfg = self.app.cfg.llm
+        return web.json_response(
+            {
+                "enabled": cfg.enabled,
+                "provider": cfg.provider,
+                "url": cfg.url,
+                "model": cfg.model,
+                "language": cfg.language,
+                "prompt": cfg.prompt,
+                "frames": cfg.frames,
+                "min_confidence": cfg.min_confidence,
+                "reviews": self.app.reviewer.reviews,
+                "last_error": self.app.reviewer.last_error,
+                "recommended": list(RECOMMENDED),
+            }
+        )
+
+    async def _body(self, request: web.Request) -> dict[str, Any]:
+        try:
+            body = await request.json()
+        except ValueError as err:
+            raise web.HTTPBadRequest(text="JSON body required") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="object required")
+        return body
+
+    @staticmethod
+    def _url(value: Any) -> str:
+        url = str(value or "").strip().rstrip("/")
+        if url and "://" not in url:
+            url = f"http://{url}"
+        if url and not url.startswith(("http://", "https://")):
+            raise web.HTTPBadRequest(text="url must start with http:// or https://")
+        if url and url.count(":") == 1:  # no port given: Ollama default
+            url = f"{url}:11434"
+        return url
+
+    async def ai_discover(self, request: web.Request) -> web.Response:
+        body = await self._body(request)
+        extra = [self._url(body.get("url")), self.app.cfg.llm.url]
+        return web.json_response(await discover(self.app.session, [u for u in extra if u]))
+
+    async def ai_check(self, request: web.Request) -> web.Response:
+        url = self._url((await self._body(request)).get("url"))
+        if not url:
+            raise web.HTTPBadRequest(text="url required")
+        return web.json_response(await check_server(self.app.session, url))
+
+    async def ai_pull(self, request: web.Request) -> web.Response:
+        body = await self._body(request)
+        url, model = self._url(body.get("url")), str(body.get("model") or "").strip()
+        if not url or not model:
+            raise web.HTTPBadRequest(text="url and model required")
+        return web.json_response(self.app.pulls.start(self.app.session, url, model))
+
+    async def ai_pull_status(self, request: web.Request) -> web.Response:
+        job = self.app.pulls.get(
+            self._url(request.query.get("url")), request.query.get("model", "")
+        )
+        return web.json_response(job or {"state": "none"})
+
+    async def ai_test(self, request: web.Request) -> web.Response:
+        """Review a current picture of a camera with the given settings (nothing is saved)."""
+        body = await self._body(request)
+        cfg = self._llm_from({**body, "url": self._url(body.get("url"))})
+        cam = self.app.cameras.get(str(body.get("camera") or ""))
+        if cam is None:
+            raise web.HTTPBadRequest(text="camera required")
+        try:
+            image = await self.app.snapshot(cam)
+        except Exception as err:
+            raise web.HTTPBadGateway(
+                text=f"no picture from the camera ({type(err).__name__})"
+            ) from err
+        reviewer = LlmReviewer(self.app.session, cfg)
+        verdict = await reviewer.review(cam.name, "test", [await scale_jpeg(image)])
+        return web.json_response(
+            {
+                **verdict.as_dict(),
+                "confirmed": reviewer.is_confirmed(verdict) and not verdict.error,
+            }
+        )
+
+    async def ai_save(self, request: web.Request) -> web.Response:
+        body = await self._body(request)
+        if "url" in body:
+            body["url"] = self._url(body["url"])
+        try:
+            saved = await asyncio.to_thread(self.app.settings.update_llm, body)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        _LOGGER.info(
+            "AI settings saved: %s %s at %s (%s)",
+            saved.get("provider", ""),
+            saved.get("model", ""),
+            saved.get("url", ""),
+            "on" if saved.get("enabled") else "off",
+        )
+        self.app.request_reload()
+        return web.json_response({"saved": saved, "restarting": True})
 
     async def api_key(self, request: web.Request) -> web.Response:
         return web.json_response(
@@ -182,11 +428,15 @@ class Api:
 
     async def camera_snapshot(self, request: web.Request) -> web.Response:
         cam = self._camera(request)
+        # raw=1: without privacy masks - only in the web UI (mask editor, admins)
+        raw = request.path.startswith("/ui/") and request.query.get("raw") == "1"
         try:
-            data = await self.app.snapshot(cam)
+            data = await self.app.snapshot(cam, masked=not raw)
         except Exception as err:
             raise web.HTTPServiceUnavailable(text=type(err).__name__) from err
-        return web.Response(body=data, content_type="image/jpeg")
+        return web.Response(
+            body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"}
+        )
 
     async def timeline(self, request: web.Request) -> web.Response:
         q = request.query
@@ -249,6 +499,9 @@ class Api:
 
     async def camera_stream(self, request: web.Request) -> web.Response:
         cam = self._camera(request)
+        if cam.masks:
+            # the raw stream would show what the privacy masks hide
+            raise web.HTTPConflict(text="camera has privacy masks: use live.mjpeg")
         return web.json_response({"main": cam.main_url, "sub": cam.sub_url})
 
     async def cameras_list(self, request: web.Request) -> web.Response:

@@ -1,0 +1,190 @@
+"""Settings changed in the web UI (stored in /data/settings.json).
+
+The app options (Settings → Apps → Alcedo NVR → Configuration) stay the base.
+Everything the guides in the web UI change is kept here and applied on top:
+
+* ``llm`` - the local AI (from the Ollama guide)
+* ``cameras.<id>`` - per camera extras that also work for cameras from the
+  app options: PTZ on/off and privacy masks (optionally bound to a camera
+  orientation)
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from pathlib import Path
+import re
+import secrets
+from typing import Any
+
+SETTINGS_FILE = Path("/data/settings.json")
+MAX_MASKS = 16
+MAX_RECTS = 8
+PTZ_MODES = ("auto", "on", "off")
+UNKNOWN_POLICIES = ("apply", "skip")
+_ID = re.compile(r"^[a-z0-9_-]{1,40}$")
+
+
+def _num(value: Any, low: float, high: float, name: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: must be a number") from None
+    if not low <= number <= high:
+        raise ValueError(f"{name}: must be between {low} and {high}")
+    return number
+
+
+def validate_llm(raw: Any) -> dict[str, Any]:
+    """Clean LLM settings (only known keys; raises ValueError)."""
+    if not isinstance(raw, dict):
+        raise ValueError("llm: object required")
+    out: dict[str, Any] = {}
+    if "enabled" in raw:
+        out["enabled"] = bool(raw["enabled"])
+    if "provider" in raw:
+        if raw["provider"] not in ("ollama", "openai"):
+            raise ValueError("provider: ollama or openai")
+        out["provider"] = raw["provider"]
+    if "url" in raw:
+        url = str(raw["url"] or "").strip().rstrip("/")
+        if url and not re.match(r"^https?://[^\s/]+", url):
+            raise ValueError("url: must start with http:// or https://")
+        out["url"] = url[:300]
+    if "model" in raw:
+        model = str(raw["model"] or "").strip()
+        if model and not re.match(r"^[\w.\-:/@]{1,120}$", model):
+            raise ValueError("model: invalid name")
+        out["model"] = model
+    if "language" in raw:
+        if raw["language"] not in ("de", "en"):
+            raise ValueError("language: de or en")
+        out["language"] = raw["language"]
+    if "prompt" in raw:
+        out["prompt"] = str(raw["prompt"] or "").strip()[:2000]
+    if "frames" in raw:
+        out["frames"] = int(_num(raw["frames"], 1, 4, "frames"))
+    if "min_confidence" in raw:
+        out["min_confidence"] = round(_num(raw["min_confidence"], 0, 1, "min_confidence"), 2)
+    if "timeout" in raw:
+        out["timeout"] = int(_num(raw["timeout"], 10, 600, "timeout"))
+    return out
+
+
+def validate_view(raw: Any) -> dict[str, Any] | None:
+    """Camera orientation a mask is bound to (None = always)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("view: object or null")
+    view: dict[str, Any] = {}
+    for key in ("pan", "tilt", "zoom"):
+        if raw.get(key) is not None:
+            view[key] = _num(raw[key], -1e6, 1e6, key)
+    if raw.get("preset") not in (None, ""):
+        view["preset"] = str(raw["preset"])[:40]
+    if not ("pan" in view or "preset" in view):
+        raise ValueError("view: pan/tilt or preset required")
+    view["tolerance"] = _num(raw.get("tolerance", 40), 1, 1e5, "tolerance")
+    if raw.get("label"):
+        view["label"] = str(raw["label"])[:60]
+    return view
+
+
+def validate_masks(raw: Any) -> list[dict[str, Any]]:
+    """Privacy masks: rectangles in relative coordinates (0..1)."""
+    if not isinstance(raw, list) or len(raw) > MAX_MASKS:
+        raise ValueError(f"masks: list with at most {MAX_MASKS} entries")
+    masks = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("mask: object required")
+        rects = item.get("rects")
+        if not isinstance(rects, list) or not 1 <= len(rects) <= MAX_RECTS:
+            raise ValueError(f"mask: 1 to {MAX_RECTS} rectangles")
+        clean = []
+        for rect in rects:
+            if not isinstance(rect, list | tuple) or len(rect) != 4:
+                raise ValueError("rectangle: [x, y, width, height]")
+            x, y, w, h = (_num(v, 0, 1, "rectangle") for v in rect)
+            w, h = min(w, 1 - x), min(h, 1 - y)
+            if w < 0.005 or h < 0.005:
+                continue
+            clean.append([round(x, 4), round(y, 4), round(w, 4), round(h, 4)])
+        if not clean:
+            raise ValueError("mask: rectangles too small")
+        mask_id = str(item.get("id") or secrets.token_hex(3))
+        if not _ID.match(mask_id):
+            raise ValueError("mask id: invalid")
+        masks.append(
+            {
+                "id": mask_id,
+                "name": str(item.get("name") or "Privatzone").strip()[:40],
+                "rects": clean,
+                "view": validate_view(item.get("view")),
+            }
+        )
+    return masks
+
+
+def validate_camera_settings(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("camera settings: object required")
+    out: dict[str, Any] = {}
+    if "ptz" in raw:
+        if raw["ptz"] not in PTZ_MODES:
+            raise ValueError("ptz: auto, on or off")
+        out["ptz"] = raw["ptz"]
+    if "masks" in raw:
+        out["masks"] = validate_masks(raw["masks"])
+    if "mask_unknown" in raw:
+        if raw["mask_unknown"] not in UNKNOWN_POLICIES:
+            raise ValueError("mask_unknown: apply or skip")
+        out["mask_unknown"] = raw["mask_unknown"]
+    if "mask_recordings" in raw:
+        out["mask_recordings"] = bool(raw["mask_recordings"])
+    return out
+
+
+class Settings:
+    """Read / change /data/settings.json (written atomically, app-only)."""
+
+    def __init__(self, path: Path = SETTINGS_FILE) -> None:
+        self.path = path
+
+    def load(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"llm": {}, "cameras": {}}
+        if not isinstance(data, dict):
+            return {"llm": {}, "cameras": {}}
+        out: dict[str, Any] = {"llm": {}, "cameras": {}}
+        with contextlib.suppress(ValueError):
+            out["llm"] = validate_llm(data.get("llm") or {})
+        for cam_id, raw in (data.get("cameras") or {}).items():
+            try:
+                out["cameras"][str(cam_id)] = validate_camera_settings(raw)
+            except ValueError:
+                continue
+        return out
+
+    def _save(self, data: dict[str, Any]) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"version": 1, **data}, indent=1), encoding="utf-8")
+        tmp.chmod(0o600)
+        tmp.replace(self.path)
+
+    def update_llm(self, changes: dict[str, Any]) -> dict[str, Any]:
+        data = self.load()
+        data["llm"] = {**data["llm"], **validate_llm(changes)}
+        self._save(data)
+        return data["llm"]
+
+    def update_camera(self, cam_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        data = self.load()
+        current = data["cameras"].get(cam_id, {})
+        data["cameras"][cam_id] = {**current, **validate_camera_settings(changes)}
+        self._save(data)
+        return data["cameras"][cam_id]

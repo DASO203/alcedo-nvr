@@ -1,7 +1,8 @@
 """ffmpeg based recording, snapshots and clip assembly.
 
-Recording never re-encodes video (``-c copy``): the CPU load is tiny and the
-quality is exactly what the camera delivers.
+Recording normally never re-encodes video (``-c copy``): the CPU load is tiny
+and the quality is exactly what the camera delivers. Only while a privacy mask
+applies the recorder re-encodes (H.264, veryfast) to black out the areas.
 """
 
 from __future__ import annotations
@@ -106,8 +107,10 @@ class Recorder:
         folder: Path,
         segment_seconds: int,
         on_status: Callable[[str, bool], None],
+        video_filter: str = "",
     ) -> None:
         self._cam_id = cam_id
+        self._filter = video_filter
         self._url = url
         self._folder = folder
         self._segment_seconds = segment_seconds
@@ -145,8 +148,7 @@ class Recorder:
             "0:v:0",
             "-map",
             "0:a:0?",
-            "-c:v",
-            "copy",
+            *self._video_args(),
             "-c:a",
             "aac",
             "-b:a",
@@ -164,6 +166,25 @@ class Recorder:
             "-strftime",
             "1",
             pattern,
+        ]
+
+    def _video_args(self) -> list[str]:
+        if not self._filter:
+            return ["-c:v", "copy"]
+        seg = self._segment_seconds
+        return [
+            "-vf",
+            self._filter,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-force_key_frames",
+            f"expr:gte(t,n_forced*{seg})",
         ]
 
     async def _run(self) -> None:

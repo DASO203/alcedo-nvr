@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 - 2026-12-01
+
+- **New web UI** in the Alcedo design: dark night-water background with the colours of the kingfisher logo (blue, turquoise, orange), the Alcedo logo, iOS-like large titles, sheets and - on phones - a tab bar at the bottom.
+- **Live view**: MJPEG live picture per camera (`GET /api/cameras/{id}/live.mjpeg`), live tiles, **full screen** and a **live wall** with all cameras. Ring cameras stay closed outside events (battery).
+- **Pan / tilt / zoom** (`GET/POST /api/cameras/{id}/ptz`): Reolink (move, zoom, presets, position via `GetPtzCurPos`) and INSTAR (move, presets 1-8; switch on per camera). Press and hold the arrows in the live view.
+- **Privacy masks that depend on the camera orientation**: draw zones in the web UI and bind them to the current orientation (pan/tilt/zoom or preset) or apply them always. Unlike masks built into cameras they do not move with the camera. Masks apply to live view, snapshots, picture series, AI frames, motion detection and - optionally - recordings (re-encoded while a mask applies). While the orientation is unknown you choose: black out or not.
+- **AI guide** for Ollama: finds the server (Home Assistant apps, the HA host, last address), lists models that understand pictures, downloads recommended models with progress, tests with a live picture and saves. Settings from the web UI are stored in `/data/settings.json` and override the app options.
+- `GET /api/cameras/{id}/stream` refuses cameras with privacy masks (the raw stream would show what is masked).
+
 ## 0.5.0 - 2026-12-01
 
 - **What an alarm keeps - per camera** (`capture`): *video* (clip with pre-roll), *images* (picture series: up to 10 pictures, one per second while the alarm lasts - no recorder runs, saves storage and CPU) or *both* (default). Exports (local / SFTP / FTP) follow the choice. New API `GET /api/events/{id}/images/{n}.jpg`; events carry `images` and `capture`.

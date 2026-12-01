@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import datetime
 import logging
 import os
@@ -20,8 +21,10 @@ from .api import Api
 from .config import AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
 from .export import Exporter
+from .live import LiveStreams
 from .llm import LlmReviewer
 from .managed import ManagedCameras
+from .masks import Mask, drawbox_filter, mask_jpeg
 from .media import (
     Recorder,
     build_clip,
@@ -31,6 +34,9 @@ from .media import (
     select_segments,
 )
 from .motion import MotionDetector
+from .ollama import PullJobs
+from .ptz import OrientationTracker, PtzController, controller_for
+from .settings import Settings
 from .sources import ReolinkPoller, fetch_snapshot
 from .storage import Retention, disk_percent
 from .timelapse import TimelapseBuilder
@@ -64,9 +70,23 @@ def load_api_key() -> str:
 
 
 class AlcedoApp:
-    def __init__(self, cfg: AppConfig, managed: ManagedCameras | None = None) -> None:
+    def __init__(
+        self,
+        cfg: AppConfig,
+        managed: ManagedCameras | None = None,
+        settings: Settings | None = None,
+        pulls: PullJobs | None = None,
+    ) -> None:
         self.cfg = cfg
         self.managed = managed or ManagedCameras()
+        self.settings = settings or Settings()
+        self.pulls = pulls or PullJobs()  # survives camera restarts
+        self.live = LiveStreams()
+        self.ptz: dict[str, PtzController] = {}
+        self.trackers: dict[str, OrientationTracker] = {}
+        self._recorders: dict[str, Recorder] = {}
+        self._motion: dict[str, MotionDetector] = {}
+        self._switching: set[asyncio.Task] = set()
         self.reload_requested = asyncio.Event()
         self.cameras: dict[str, CameraConfig] = {c.id: c for c in cfg.cameras}
         self.api_key = load_api_key()
@@ -84,6 +104,7 @@ class AlcedoApp:
             self.snapshot,
             self.api.publish,
             self._recorder_status,
+            self._recording_filter,
         )
         self.retention = Retention(cfg, self.store)
         self.timelapse = TimelapseBuilder(cfg, self.store)
@@ -92,7 +113,7 @@ class AlcedoApp:
         self._workers: list[Any] = []
         self.started = time.time()
 
-    async def snapshot(self, cam: CameraConfig) -> bytes:
+    async def snapshot(self, cam: CameraConfig, masked: bool = True) -> bytes:
         """Current image of a camera.
 
         Ring (via ring-mqtt): opening the live stream interrupts Ring's own
@@ -105,8 +126,60 @@ class AlcedoApp:
                 return self.last_images[cam.id]
             raise LookupError("Ring: no image until the first event (stream stays closed)")
         data = await fetch_snapshot(self.session, cam, grab_frame)
+        if not masked:
+            return data  # mask editor only, never stored
+        masks = self.active_masks(cam.id)
+        if masks:
+            data = await mask_jpeg(data, masks)
         self.last_images[cam.id] = data
         return data
+
+    def active_masks(self, cam_id: str) -> tuple[Mask, ...]:
+        tracker = self.trackers.get(cam_id)
+        return tracker.active if tracker else ()
+
+    def _recording_filter(self, cam_id: str) -> str:
+        cam = self.cameras.get(cam_id)
+        if cam is None or not cam.mask_recordings:
+            return ""
+        return drawbox_filter(self.active_masks(cam_id))
+
+    def _recorder(self, cam: CameraConfig) -> Recorder:
+        return Recorder(
+            cam.id,
+            cam.main_url,
+            self.events.segments_dir(cam.id),
+            self.cfg.segment_seconds,
+            self._recorder_status,
+            self._recording_filter(cam.id),
+        )
+
+    def _motion_detector(self, cam: CameraConfig) -> MotionDetector:
+        return MotionDetector(
+            cam.id,
+            cam.sub_url,
+            cam.motion_sensitivity,
+            self.events.trigger,
+            drawbox_filter(self.active_masks(cam.id)),
+        )
+
+    def _masks_changed(self, cam_id: str, _masks: tuple[Mask, ...]) -> None:
+        """The camera turned: restart recorder / motion detection with the new masks."""
+        task = asyncio.create_task(self._switch_masks(cam_id), name=f"masks-{cam_id}")
+        self._switching.add(task)
+        task.add_done_callback(self._switching.discard)
+        self.api.publish({"type": "camera_update", "camera": cam_id, "masks": True})
+
+    async def _switch_masks(self, cam_id: str) -> None:
+        cam = self.cameras[cam_id]
+        if cam_id in self._recorders and cam.mask_recordings:
+            await self._recorders[cam_id].stop()
+            self._recorders[cam_id] = self._recorder(cam)
+            self._recorders[cam_id].start()
+        if cam_id in self._motion:
+            await self._motion[cam_id].stop()
+            self._motion[cam_id] = self._motion_detector(cam)
+            self._motion[cam_id].start()
 
     def request_reload(self, delay: float = 1.0) -> None:
         """Restart all camera workers with the new camera list (after the reply was sent)."""
@@ -186,6 +259,8 @@ class AlcedoApp:
                 None,
             )
             active = self.events.active(cam.id)
+            tracker = self.trackers.get(cam.id)
+            pos = tracker.position if tracker else None
             cams.append(
                 {
                     **cam.public_dict(),
@@ -196,6 +271,12 @@ class AlcedoApp:
                     "detection": cam.id not in self.events.paused,
                     "active_event": active.as_dict() if active else None,
                     "today": stats.get(cam.id, {"events": 0, "confirmed": 0}),
+                    "ptz_controller": cam.id in self.ptz,
+                    "masks_active": [m.id for m in self.active_masks(cam.id)],
+                    "orientation": None
+                    if pos is None
+                    else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
+                    "live": cam.type != "ring" or active is not None,
                 }
             )
         return {
@@ -211,6 +292,7 @@ class AlcedoApp:
             "llm": {
                 "enabled": self.reviewer.enabled,
                 "model": self.cfg.llm.model if self.reviewer.enabled else None,
+                "configured": bool(self.cfg.llm.url and self.cfg.llm.model),
                 "reviews": self.reviewer.reviews,
                 "last_error": self.reviewer.last_error,
             },
@@ -232,26 +314,28 @@ class AlcedoApp:
             if not cam.main_url:
                 _LOGGER.error("Camera %s: no stream URL (set host or rtsp_main)", cam.name)
                 continue
+            controller = controller_for(self.session, cam, cam.ptz)
+            if controller is not None:
+                self.ptz[cam.id] = controller
+            tracker = OrientationTracker(cam, controller, self._masks_changed)
+            self.trackers[cam.id] = tracker
+            if tracker.needs_polling:
+                # know the orientation before recording starts
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(tracker.refresh(), 6)
+            tracker.start()
             if cam.record in ("events", "continuous"):
-                rec = Recorder(
-                    cam.id,
-                    cam.main_url,
-                    self.events.segments_dir(cam.id),
-                    self.cfg.segment_seconds,
-                    self._recorder_status,
-                )
+                rec = self._recorder(cam)
                 rec.start()
-                self._workers.append(rec)
+                self._recorders[cam.id] = rec
             if cam.type == "reolink" and cam.uses_camera_events and cam.host:
                 poller = ReolinkPoller(self.session, cam, self.events.trigger)
                 poller.start()
                 self._workers.append(poller)
             if cam.uses_motion and cam.sub_url:
-                det = MotionDetector(
-                    cam.id, cam.sub_url, cam.motion_sensitivity, self.events.trigger
-                )
+                det = self._motion_detector(cam)
                 det.start()
-                self._workers.append(det)
+                self._motion[cam.id] = det
             _LOGGER.info(
                 "Camera %s (%s): capture=%s record=%s detect=%s objects=%s",
                 cam.name,
@@ -284,7 +368,11 @@ class AlcedoApp:
             _LOGGER.warning("Discovery failed: %s", err)
 
     async def stop(self) -> None:
-        for worker in self._workers:
+        for task in list(self._switching):
+            await asyncio.gather(task, return_exceptions=True)
+        for tracker in self.trackers.values():
+            await tracker.stop()
+        for worker in [*self._workers, *self._recorders.values(), *self._motion.values()]:
             await worker.stop()
         await self.events.stop()
         await self.timelapse.stop()
@@ -295,7 +383,9 @@ class AlcedoApp:
 
 
 async def main() -> None:
-    cfg = load_options(managed=ManagedCameras().load())
+    settings = Settings()
+    pulls = PullJobs()
+    cfg = load_options(managed=ManagedCameras().load(), settings=settings.load())
     level = getattr(logging, cfg.log_level.upper(), logging.INFO)
     handler = logging.StreamHandler()
     handler.addFilter(RedactingFilter(cfg))
@@ -308,7 +398,7 @@ async def main() -> None:
     managed = ManagedCameras()
     while True:
         _LOGGER.info("Alcedo NVR %s starting with %d camera(s)", __version__, len(cfg.cameras))
-        app = AlcedoApp(cfg, managed)
+        app = AlcedoApp(cfg, managed, settings, pulls)
         await app.start()
         stopping = asyncio.ensure_future(stop.wait())
         reloading = asyncio.ensure_future(app.reload_requested.wait())
@@ -319,8 +409,8 @@ async def main() -> None:
         if stop.is_set():
             _LOGGER.info("Stopped")
             return
-        _LOGGER.info("Camera list changed, restarting the cameras")
-        cfg = load_options(managed=managed.load())
+        _LOGGER.info("Settings changed, restarting the cameras")
+        cfg = load_options(managed=managed.load(), settings=settings.load())
         handler.filters.clear()
         handler.addFilter(RedactingFilter(cfg))
 

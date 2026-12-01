@@ -67,8 +67,10 @@ class MotionDetector:
         url: str,
         sensitivity: int,
         callback: Callable[[str, str, str], Awaitable[None]],
+        video_filter: str = "",
     ) -> None:
         self._cam_id = cam_id
+        self._filter = video_filter  # privacy masks: masked areas never trigger
         self._url = url
         self._analyzer = MotionAnalyzer(sensitivity)
         self._callback = callback
@@ -95,7 +97,11 @@ class MotionDetector:
             self._url,
             "-an",
             "-vf",
-            f"fps={FPS},scale={WIDTH}:{HEIGHT},format=gray",
+            ",".join(
+                p
+                for p in (f"fps={FPS}", self._filter, f"scale={WIDTH}:{HEIGHT}", "format=gray")
+                if p
+            ),
             "-f",
             "rawvideo",
             "pipe:1",

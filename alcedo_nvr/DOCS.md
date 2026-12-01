@@ -114,7 +114,9 @@ actions:
 
 ## Local AI (vision LLM)
 
-Install an Ollama server (e.g. an Ollama app from a community app repository, or Ollama on another machine in your LAN) and pull a **small vision model**, e.g. `qwen2.5vl:3b`, `gemma3:4b` or `moondream`. Then:
+**Easiest way:** open the web UI → *Settings → Local AI review*. The guide finds your Ollama server, shows which models understand pictures, downloads a recommended one (with progress bar), tests it with a current camera picture and saves everything. These settings are stored in `/data/settings.json` and take precedence over the options below.
+
+Manual setup: install an Ollama server (e.g. an Ollama app from a community app repository, or Ollama on another machine in your LAN) and pull a **small vision model**, e.g. `qwen2.5vl:3b`, `gemma3:4b` or `moondream`. Then:
 
 ```yaml
 llm_enabled: true
@@ -126,6 +128,21 @@ llm_prompt: "Alarm only for people or unknown vehicles. Ignore cats, birds, shad
 ```
 
 On an Intel N100 class mini PC expect roughly tens of seconds per review on CPU (estimate – depends on model, frames and RAM). The alarm itself is raised immediately; the AI verdict follows. 16 GB RAM are recommended when an LLM runs next to Home Assistant.
+
+## Live view, pan / tilt / zoom
+
+Open a camera in the web UI: live picture (MJPEG, a few frames per second from the sub stream), full screen, and for Reolink / INSTAR cameras a control pad (press and hold), zoom and presets. *Live wall* shows all cameras at once in full screen.
+
+- **Reolink**: detected automatically. Alcedo also reads the current position, so it notices when the camera is moved in the Reolink app or by auto tracking.
+- **INSTAR**: switch PTZ on per camera (*Settings → camera → Pan / tilt*). INSTAR cameras do not report their position; Alcedo only knows it after moving to a preset itself.
+
+## Privacy masks (per orientation)
+
+*Settings → camera → Privacy zones*: drag rectangles over the picture. A zone applies **always** or **only at the current orientation** of the camera. Masks built into Reolink cameras move with the picture when the camera turns - switch them off in the Reolink app and use Alcedo zones instead.
+
+- Applied to: live view, snapshots, picture series, the frames the AI sees, motion detection (masked areas never trigger) and - optionally - recordings. Recordings are re-encoded (H.264) only while a mask applies; this costs CPU.
+- *Orientation unknown*: black out (default, safer) or not.
+- Home Assistant gets the masked live view for cameras with zones (no raw RTSP stream).
 
 ## Timeline & timelapse
 
@@ -151,4 +168,5 @@ On an Intel N100 class mini PC expect roughly tens of seconds per review on CPU 
 - Camera and FTP passwords are removed from all log lines.
 - Cameras taken over from Home Assistant are validated (only `rtsp://`/`rtsps://` streams and `http(s)://` snapshot URLs) and stored with file mode 600.
 - Clips are only served from inside `storage_path`.
+- Settings from the web UI (`/data/settings.json`) are validated and stored with file mode 600. Unmasked snapshots (mask editor) are only available in the web UI.
 - The app talks only to your cameras, your AI server and your export targets. No cloud, no telemetry.

@@ -4,342 +4,434 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#06101c">
 <title>Alcedo NVR</title>
+<link rel="icon" href="logo.png">
 <style>
+  /* ============================================================ Alcedo design tokens
+     Colours of the kingfisher logo: blue #126ec8, turquoise #28bee6,
+     orange #f58228, branch brown #6e4628 - on a deep night-water background. */
   :root {
     color-scheme: dark;
-    --bg: #05070d;
-    --glass: rgba(255, 255, 255, .055);
-    --glass-strong: rgba(255, 255, 255, .09);
-    --glass-hover: rgba(255, 255, 255, .12);
-    --stroke: rgba(255, 255, 255, .11);
-    --stroke-strong: rgba(255, 255, 255, .2);
-    --fg: #f5f7fb;
-    --muted: rgba(235, 240, 250, .58);
-    --faint: rgba(235, 240, 250, .36);
-    --accent: #5ac8fa;
-    --accent-2: #7d7aff;
-    --ok: #30d158;
-    --warn: #ffd60a;
-    --bad: #ff453a;
-    --radius: 22px;
-    --radius-s: 14px;
-    --blur: saturate(180%) blur(28px);
-    --shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+    --night: #040a12;
+    --deep: #071424;
+    --blue: #126ec8;
+    --teal: #28bee6;
+    --orange: #f58228;
+    --branch: #6e4628;
+    --ok: #34d399;
+    --bad: #ff5a4e;
+    --fg: #f3f7fc;
+    --muted: rgba(226, 236, 250, .62);
+    --faint: rgba(226, 236, 250, .38);
+    --surface: rgba(20, 38, 62, .52);
+    --surface-2: rgba(32, 56, 88, .5);
+    --surface-hi: rgba(52, 84, 124, .45);
+    --stroke: rgba(160, 205, 255, .12);
+    --stroke-hi: rgba(160, 205, 255, .24);
+    --grad: linear-gradient(135deg, var(--blue), var(--teal));
+    --grad-warm: linear-gradient(135deg, #ff9a3c, var(--orange));
+    --r-xl: 26px; --r-l: 20px; --r-m: 14px; --r-s: 10px;
+    --blur: saturate(170%) blur(26px);
+    --shadow: 0 18px 50px rgba(0, 0, 0, .45);
+    --safe-b: env(safe-area-inset-bottom, 0px);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; min-height: 100%; }
   body {
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
-    color: var(--fg); background: var(--bg); overflow-x: hidden;
-    -webkit-font-smoothing: antialiased;
+    font: 15px/1.42 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+    color: var(--fg); background: var(--night); overflow-x: hidden; -webkit-font-smoothing: antialiased;
   }
-  /* ambient light behind the glass */
-  body::before {
-    content: ""; position: fixed; inset: -20vmax; z-index: -1; pointer-events: none;
+  body::before {           /* water at night, lit by the kingfisher colours */
+    content: ""; position: fixed; inset: -10vmax; z-index: -2; pointer-events: none;
     background:
-      radial-gradient(40vmax 40vmax at 12% 8%, rgba(90, 200, 250, .22), transparent 60%),
-      radial-gradient(45vmax 45vmax at 88% 18%, rgba(125, 122, 255, .2), transparent 60%),
-      radial-gradient(50vmax 50vmax at 50% 110%, rgba(48, 209, 88, .1), transparent 60%),
-      var(--bg);
-    filter: saturate(120%);
+      radial-gradient(50vmax 36vmax at 8% -4%, rgba(18, 110, 200, .42), transparent 62%),
+      radial-gradient(40vmax 30vmax at 96% 6%, rgba(40, 190, 230, .2), transparent 60%),
+      radial-gradient(46vmax 30vmax at 100% 104%, rgba(245, 130, 40, .14), transparent 62%),
+      linear-gradient(180deg, var(--deep), var(--night) 60%);
   }
-  .glass {
-    background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius);
-    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow);
+  body::after {            /* fine grain so the dark surfaces never look flat */
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
-  button, input, select { font: inherit; color: inherit; }
+  button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  a { color: var(--accent); text-decoration: none; }
+  a { color: var(--teal); text-decoration: none; }
   [hidden] { display: none !important; }
+  svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .glass { background: var(--surface); border: 1px solid var(--stroke); border-radius: var(--r-l);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .06); }
 
-  /* ---------------------------------------------------------------- top bar */
-  .top {
-    position: sticky; top: 0; z-index: 20; padding: 14px 20px calc(10px);
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-    background: linear-gradient(to bottom, rgba(5, 7, 13, .75), rgba(5, 7, 13, .35));
-    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
-    border-bottom: 1px solid rgba(255, 255, 255, .06);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; letter-spacing: -.01em; }
-  .brand .logo {
-    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 18px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 20px rgba(90, 200, 250, .35);
-  }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip {
-    padding: 5px 11px; border-radius: 99px; font-size: 12.5px; color: var(--muted);
-    background: var(--glass); border: 1px solid var(--stroke); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  }
+  /* ============================================================ app shell */
+  .bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; padding: 12px 22px;
+    background: linear-gradient(180deg, rgba(4, 10, 18, .86), rgba(4, 10, 18, .55));
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border-bottom: 1px solid rgba(160, 205, 255, .07); }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .brand img { width: 38px; height: 38px; border-radius: 11px; background: rgba(255, 255, 255, .06); padding: 3px;
+    box-shadow: 0 6px 22px rgba(18, 110, 200, .45), inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  .word { display: grid; line-height: 1.05; }
+  .word b { font-size: 19px; letter-spacing: -.02em; font-weight: 750;
+    background: linear-gradient(90deg, #fff, #cfe9ff 55%, var(--teal)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .word span { font-size: 10.5px; letter-spacing: .32em; color: var(--orange); font-weight: 700; }
+  .tabs { margin-left: auto; display: flex; gap: 2px; padding: 4px; border-radius: 15px; background: rgba(160, 205, 255, .07); border: 1px solid var(--stroke); }
+  .tabs button { display: flex; align-items: center; gap: 7px; border: 0; background: transparent; color: var(--muted);
+    padding: 8px 14px; border-radius: 11px; font-weight: 600; font-size: 13.5px; transition: background .25s, color .25s; }
+  .tabs button.on { color: var(--fg); background: rgba(160, 205, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+  .tabs button.on svg { color: var(--teal); }
+  .status { display: flex; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; font-size: 12.5px; white-space: nowrap;
+    color: var(--muted); background: rgba(160, 205, 255, .07); border: 1px solid var(--stroke); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
-  .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
-  .dot.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
-  .dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
-  .seg {
-    margin-left: auto; display: flex; padding: 4px; gap: 2px; border-radius: 14px;
-    background: rgba(255, 255, 255, .06); border: 1px solid var(--stroke);
+  .dot.ok { background: var(--ok); box-shadow: 0 0 9px var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 9px var(--bad); }
+  .dot.warn { background: var(--orange); box-shadow: 0 0 9px var(--orange); }
+  main { max-width: 1320px; margin: 0 auto; padding: 18px 22px 110px; }
+  .title { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 16px; }
+  .title h1 { margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -.03em; }
+  .title .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  h2 { font-size: 20px; letter-spacing: -.02em; margin: 30px 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 12.5px; }
+  @media (max-width: 860px) {
+    /* a backdrop-filter would become the containing block of the fixed tab bar */
+    .bar { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(4, 10, 18, .94); }
+    .status { display: none; }
+    .tabs { position: fixed; left: 10px; right: 10px; bottom: calc(10px + var(--safe-b)); margin: 0; z-index: 40; justify-content: space-around;
+      padding: 6px; border-radius: 24px; background: rgba(10, 22, 38, .82); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, .55); }
+    .tabs button { flex-direction: column; gap: 3px; font-size: 10.5px; padding: 7px 4px; flex: 1; }
+    .tabs button svg { width: 23px; height: 23px; }
+    .title h1 { font-size: 28px; }
+    main { padding: 10px 14px 120px; }
   }
-  .seg button {
-    border: 0; background: transparent; padding: 7px 14px; border-radius: 10px; color: var(--muted); font-weight: 550; font-size: 13.5px;
-    transition: background .25s, color .25s;
-  }
-  .seg button.on { background: rgba(255, 255, 255, .14); color: var(--fg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 4px 14px rgba(0, 0, 0, .3); }
-  @media (max-width: 760px) { .seg { margin-left: 0; width: 100%; } .seg button { flex: 1; padding: 8px 6px; } }
 
-  main { max-width: 1280px; margin: 0 auto; padding: 22px 20px 80px; }
-  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 26px 0 14px; flex-wrap: wrap; }
-  .head:first-child { margin-top: 4px; }
-  h2 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
-  .sub { color: var(--muted); font-size: 13.5px; }
-  .muted { color: var(--muted); } .faint { color: var(--faint); }
-
-  .btn {
-    border: 1px solid var(--stroke); background: var(--glass-strong); padding: 9px 16px; border-radius: 12px; font-weight: 600; font-size: 14px;
-    transition: background .2s, transform .1s; display: inline-flex; align-items: center; gap: 8px;
-  }
-  .btn:hover { background: var(--glass-hover); }
+  /* ============================================================ controls */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border-radius: 13px;
+    border: 1px solid var(--stroke); background: var(--surface-2); font-weight: 650; font-size: 14px; transition: transform .12s, background .2s, filter .2s; }
+  .btn:hover { background: var(--surface-hi); }
   .btn:active { transform: scale(.97); }
-  .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #031018; box-shadow: 0 8px 24px rgba(90, 200, 250, .3); }
+  .btn.primary { background: var(--grad); border-color: transparent; color: #fff; box-shadow: 0 10px 26px rgba(18, 110, 200, .45); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.warm { background: var(--grad-warm); border-color: transparent; color: #1c0d00; }
+  .btn.ghost { background: transparent; }
   .btn.danger { color: var(--bad); }
-  .btn.small { padding: 6px 11px; font-size: 13px; border-radius: 10px; }
+  .btn.s { padding: 7px 12px; font-size: 13px; border-radius: 11px; }
+  .btn.icon { padding: 9px; border-radius: 12px; }
   .btn:disabled { opacity: .45; pointer-events: none; }
-
-  /* ---------------------------------------------------------------- cameras */
-  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
-  .cam { overflow: hidden; display: flex; flex-direction: column; transition: transform .25s, border-color .25s; }
-  .cam:hover { transform: translateY(-2px); border-color: var(--stroke-strong); }
-  .media { position: relative; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; }
-  .media img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .media .over {
-    position: absolute; inset: auto 10px 10px 10px; display: flex; gap: 6px; flex-wrap: wrap;
-  }
-  .badge {
-    font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 99px; color: #fff;
-    background: rgba(0, 0, 0, .42); border: 1px solid rgba(255, 255, 255, .14);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: inline-flex; align-items: center; gap: 5px;
-  }
-  .badge.live { background: rgba(255, 69, 58, .75); border-color: transparent; }
-  .cam .body { padding: 14px 16px 16px; display: grid; gap: 8px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .name { font-weight: 650; font-size: 16px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stats { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
-  .stats b { color: var(--fg); font-weight: 650; }
-
-  .switch { position: relative; width: 46px; height: 28px; flex: none; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .switch span { position: absolute; inset: 0; border-radius: 99px; background: rgba(255, 255, 255, .16); transition: background .25s; cursor: pointer; }
-  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: rgba(160, 205, 255, .08); border: 1px solid var(--stroke); }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 9px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  .seg button.on { background: rgba(160, 205, 255, .16); color: var(--fg); }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span { position: absolute; inset: 0; border-radius: 99px; background: rgba(160, 205, 255, .2); transition: background .25s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff;
+    transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); box-shadow: 0 3px 8px rgba(0, 0, 0, .35); }
   .switch input:checked + span { background: var(--ok); }
-  .switch input:checked + span::after { transform: translateX(18px); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .field input, .field select, .field textarea { width: 100%; padding: 12px 14px; border-radius: var(--r-m); border: 1px solid var(--stroke);
+    background: rgba(4, 12, 22, .55); color: var(--fg); font-size: 15px; outline: none; transition: border-color .2s, box-shadow .2s; font-weight: 450; }
+  .field textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(40, 190, 230, .15); }
+  .field small { color: var(--faint); font-weight: 450; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+  .choices { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .choice { text-align: left; padding: 14px; border-radius: 18px; border: 1px solid var(--stroke); background: rgba(160, 205, 255, .05);
+    display: grid; gap: 4px; align-content: start; transition: border-color .2s, background .2s, transform .12s; }
+  .choice:active { transform: scale(.98); }
+  .choice .ic { font-size: 22px; height: 28px; display: flex; align-items: center; color: var(--teal); }
+  .choice b { font-size: 14.5px; }
+  .choice span { font-size: 12.5px; color: var(--muted); }
+  .choice.on { border-color: var(--teal); background: rgba(40, 190, 230, .12); box-shadow: 0 0 0 3px rgba(40, 190, 230, .14); }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pills button { border: 1px solid var(--stroke); background: rgba(160, 205, 255, .05); padding: 8px 14px; border-radius: 99px; font-size: 13.5px; color: var(--muted); font-weight: 550; }
+  .pills button.on { border-color: var(--teal); color: var(--fg); background: rgba(40, 190, 230, .14); }
+  .group { display: grid; gap: 10px; }
+  .group > .label { font-size: 13px; color: var(--muted); font-weight: 650; }
+  .note { padding: 12px 14px; border-radius: var(--r-m); font-size: 13.5px; background: rgba(160, 205, 255, .06); border: 1px solid var(--stroke); }
+  .note.warn { background: rgba(245, 130, 40, .1); border-color: rgba(245, 130, 40, .35); }
+  .note.bad { background: rgba(255, 90, 78, .12); border-color: rgba(255, 90, 78, .35); }
+  .note.ok { background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .3); }
+  .range { width: 100%; accent-color: var(--teal); }
+  code { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: rgba(160, 205, 255, .1); padding: 2px 7px; border-radius: 7px; word-break: break-all; }
+  .copy { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(4, 12, 22, .6); border: 1px solid var(--stroke); }
+  .copy code { background: none; padding: 0; flex: 1; }
 
-  .empty { padding: 34px; text-align: center; display: grid; gap: 12px; justify-items: center; }
-  .empty .icon { font-size: 40px; }
+  /* ============================================================ live grid */
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .tile { position: relative; overflow: hidden; border-radius: var(--r-xl); background: #02060b; border: 1px solid var(--stroke);
+    box-shadow: var(--shadow); cursor: pointer; transition: transform .25s, border-color .25s; aspect-ratio: 16 / 10; }
+  .tile:hover { transform: translateY(-2px); border-color: var(--stroke-hi); }
+  .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .tile .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(2, 6, 11, .55), transparent 32%, transparent 58%, rgba(2, 6, 11, .85)); }
+  .tile .top, .tile .bottom { position: absolute; left: 14px; right: 14px; display: flex; align-items: center; gap: 8px; }
+  .tile .top { top: 12px; } .tile .bottom { bottom: 12px; justify-content: space-between; }
+  .tile .name { font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; text-shadow: 0 2px 10px rgba(0, 0, 0, .6); }
+  .tile.alarm { border-color: rgba(245, 130, 40, .8); box-shadow: 0 0 0 2px rgba(245, 130, 40, .35), var(--shadow); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 99px; color: #fff;
+    background: rgba(2, 8, 16, .5); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .badge.live { background: rgba(245, 130, 40, .9); border-color: transparent; color: #1c0d00; }
+  .badge.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #1c0d00; animation: blink 1.4s infinite; }
+  .badge.alarm { background: var(--orange); color: #1c0d00; border-color: transparent; }
+  .badge.mask { background: rgba(0, 0, 0, .6); }
+  @keyframes blink { 50% { opacity: .25; } }
+  .stats { display: flex; gap: 12px; font-size: 12.5px; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+  .stats b { color: #fff; }
+  .empty { padding: 40px 20px; text-align: center; display: grid; gap: 12px; justify-items: center; }
+  .empty img { width: 72px; opacity: .9; }
+  .wall { position: fixed; inset: 0; z-index: 70; background: #000; display: grid; gap: 2px; padding: 0; }
+  .wall .tile { border-radius: 0; border: 0; aspect-ratio: auto; box-shadow: none; }
+  .wall .close { position: absolute; top: 14px; right: 14px; z-index: 3; }
 
-  /* ---------------------------------------------------------------- events */
-  .strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+  /* ============================================================ events / timeline */
+  .strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
   .strip > * { scroll-snap-align: start; }
   .ev { overflow: hidden; cursor: pointer; transition: transform .2s, border-color .2s; }
-  .ev:hover { transform: translateY(-2px); border-color: var(--stroke-strong); }
+  .ev:hover { transform: translateY(-2px); border-color: var(--stroke-hi); }
+  .ev .pic { position: relative; aspect-ratio: 16 / 9; background: #02060b; }
+  .ev .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ev .pic .badges { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
   .ev .body { padding: 11px 13px 13px; display: grid; gap: 4px; }
   .ev .desc { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .state { font-size: 12px; font-weight: 650; padding: 3px 8px; border-radius: 99px; }
-  .state.c { color: #fff; background: rgba(255, 69, 58, .8); }
-  .state.r { color: var(--muted); background: rgba(255, 255, 255, .08); }
-  .state.p { color: #1a1400; background: var(--warn); }
-  .filters { display: flex; gap: 8px; flex-wrap: wrap; }
-  .filters button { border: 1px solid var(--stroke); background: var(--glass); padding: 6px 13px; border-radius: 99px; color: var(--muted); font-size: 13px; font-weight: 550; }
-  .filters button.on { background: rgba(255, 255, 255, .14); color: var(--fg); border-color: var(--stroke-strong); }
-
-  /* ---------------------------------------------------------------- timeline */
+  .state { font-size: 11.5px; font-weight: 750; padding: 3px 9px; border-radius: 99px; }
+  .state.c { background: var(--orange); color: #1c0d00; }
+  .state.r { background: rgba(160, 205, 255, .14); color: var(--muted); }
+  .state.p { background: rgba(40, 190, 230, .9); color: #021018; }
   .tl-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
-  .tl-bar input[type=date] { background: var(--glass-strong); border: 1px solid var(--stroke); border-radius: 12px; padding: 8px 12px; color-scheme: dark; }
+  .tl-bar input[type=date] { background: var(--surface-2); border: 1px solid var(--stroke); border-radius: 12px; padding: 8px 12px; color-scheme: dark; }
   .tl { padding: 14px 18px 18px; }
-  .tl-row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; min-height: 40px; }
-  .tl-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tl-track { position: relative; height: 30px; background: rgba(255, 255, 255, .05); border-radius: 9px; cursor: crosshair; overflow: hidden; }
-  .tl-rec { position: absolute; top: 11px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(90, 200, 250, .7), rgba(125, 122, 255, .7)); }
+  .tl-row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; min-height: 42px; }
+  .tl-name { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-track { position: relative; height: 30px; background: rgba(160, 205, 255, .06); border-radius: 9px; cursor: crosshair; overflow: hidden; }
+  .tl-rec { position: absolute; top: 11px; height: 8px; border-radius: 4px; background: var(--grad); opacity: .8; }
   .tl-ev { position: absolute; top: 3px; width: 7px; height: 24px; border-radius: 4px; transform: translateX(-3px); cursor: pointer; }
-  .tl-ev.c { background: var(--bad); box-shadow: 0 0 10px rgba(255, 69, 58, .7); }
-  .tl-ev.r { background: rgba(255, 255, 255, .35); }
-  .tl-ev.p { background: var(--warn); }
+  .tl-ev.c { background: var(--orange); box-shadow: 0 0 10px rgba(245, 130, 40, .8); }
+  .tl-ev.r { background: rgba(160, 205, 255, .4); }
+  .tl-ev.p { background: var(--teal); }
   .tl-scale { position: relative; height: 18px; margin-left: 152px; font-size: 11px; color: var(--faint); }
   .tl-scale span { position: absolute; transform: translateX(-50%); }
-  .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); box-shadow: 0 0 8px var(--teal); }
   .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
   .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
   .player { margin-top: 16px; overflow: hidden; }
   .player video { width: 100%; max-height: 62vh; display: block; background: #000; }
   .player .cap { padding: 10px 14px; font-size: 13.5px; color: var(--muted); }
-  @media (max-width: 640px) { .tl-row { grid-template-columns: 80px 1fr; } .tl-scale { margin-left: 92px; } }
+  @media (max-width: 640px) { .tl-row { grid-template-columns: 76px 1fr; } .tl-scale { margin-left: 88px; } }
 
-  /* ---------------------------------------------------------------- list rows (cameras tab) */
-  .list { display: grid; gap: 12px; }
-  .item { display: grid; grid-template-columns: 112px 1fr auto; gap: 16px; align-items: center; padding: 12px; }
-  .item .thumb { width: 112px; aspect-ratio: 16 / 9; border-radius: 12px; background: #000 center / cover no-repeat; }
-  .item .meta { display: grid; gap: 4px; min-width: 0; }
-  .item .actions { display: flex; gap: 8px; }
+  /* ============================================================ settings lists (iOS style) */
+  .list { overflow: hidden; padding: 0; }
+  .row { display: flex; align-items: center; gap: 14px; padding: 13px 16px; border-bottom: 1px solid rgba(160, 205, 255, .07); }
+  .row:last-child { border-bottom: 0; }
+  .row.tap { cursor: pointer; transition: background .15s; }
+  .row.tap:hover { background: rgba(160, 205, 255, .05); }
+  .row .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; font-weight: 750; }
+  .row .ico.blue { background: var(--grad); } .row .ico.orange { background: var(--grad-warm); color: #1c0d00; } .row .ico.brown { background: linear-gradient(135deg, #8a5a36, var(--branch)); }
+  .row .thumb { width: 74px; aspect-ratio: 16 / 10; border-radius: 10px; background: #02060b center / cover no-repeat; flex: none; }
+  .row .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .row .grow b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .chev { color: var(--faint); }
   .tags { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tag { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: rgba(255, 255, 255, .07); border: 1px solid var(--stroke); color: var(--muted); }
-  @media (max-width: 640px) { .item { grid-template-columns: 80px 1fr; } .item .thumb { width: 80px; } .item .actions { grid-column: 1 / -1; } }
-  .conn { padding: 16px 18px; display: grid; gap: 8px; }
-  code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: rgba(255, 255, 255, .08); padding: 2px 7px; border-radius: 7px; word-break: break-all; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: rgba(160, 205, 255, .08); border: 1px solid var(--stroke); color: var(--muted); }
+  .tag svg.i { width: 13px; height: 13px; }
 
-  /* ---------------------------------------------------------------- sheet (modal) */
-  .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  /* ============================================================ sheets */
+  .scrim { position: fixed; inset: 0; z-index: 60; background: rgba(1, 4, 9, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     display: grid; place-items: center; padding: 18px; animation: fade .25s ease; }
-  .sheet { width: min(640px, 100%); max-height: calc(100vh - 36px); overflow: auto; background: rgba(28, 31, 40, .72); border-radius: 28px;
-    border: 1px solid var(--stroke-strong); backdrop-filter: saturate(180%) blur(40px); -webkit-backdrop-filter: saturate(180%) blur(40px);
-    box-shadow: 0 40px 120px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .12); animation: rise .35s cubic-bezier(.2, .9, .25, 1); }
-  .sheet.wide { width: min(920px, 100%); }
-  .sheet header { display: flex; align-items: center; gap: 12px; padding: 20px 22px 6px; }
-  .sheet header h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; flex: 1; }
-  .x { border: 0; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, .1); color: var(--muted); font-size: 16px; }
-  .sheet .content { padding: 10px 22px 22px; display: grid; gap: 16px; }
-  .sheet footer { display: flex; gap: 10px; justify-content: flex-end; padding: 0 22px 22px; flex-wrap: wrap; }
+  .sheet { width: min(660px, 100%); max-height: calc(100vh - 36px); overflow: auto; border-radius: 30px;
+    background: linear-gradient(180deg, rgba(22, 42, 68, .82), rgba(10, 22, 38, .9)); border: 1px solid var(--stroke-hi);
+    backdrop-filter: saturate(170%) blur(40px); -webkit-backdrop-filter: saturate(170%) blur(40px);
+    box-shadow: 0 40px 120px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .1); animation: rise .38s cubic-bezier(.2, .9, .25, 1); }
+  .sheet.wide { width: min(1080px, 100%); }
+  .sheet > header { display: flex; align-items: center; gap: 12px; padding: 20px 22px 8px; position: sticky; top: 0; z-index: 2;
+    background: linear-gradient(180deg, rgba(20, 38, 62, .96), rgba(20, 38, 62, .0)); }
+  .sheet > header h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .x { border: 0; width: 32px; height: 32px; border-radius: 50%; background: rgba(160, 205, 255, .12); color: var(--muted); display: grid; place-items: center; flex: none; }
+  .x svg.i { width: 16px; height: 16px; }
+  .sheet .content { padding: 8px 22px 22px; display: grid; gap: 16px; }
+  .sheet footer { display: flex; gap: 10px; justify-content: flex-end; padding: 14px 22px 22px; flex-wrap: wrap; position: sticky; bottom: 0;
+    background: linear-gradient(0deg, rgba(10, 22, 38, .98) 60%, rgba(10, 22, 38, 0)); }
   .sheet footer .spacer { flex: 1; }
+  @media (max-width: 640px) {
+    .scrim { place-items: end center; padding: 0; }
+    .sheet { border-radius: 28px 28px 0 0; max-height: 94vh; width: 100%; padding-bottom: var(--safe-b); animation: up .4s cubic-bezier(.2, .9, .25, 1); }
+    .sheet::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .25); margin: 8px auto 0; }
+    .sheet > header { flex-wrap: wrap; }
+  }
   @keyframes fade { from { opacity: 0; } }
   @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.98); } }
-
-  .steps { display: flex; gap: 6px; padding: 0 22px; }
-  .steps i { height: 4px; flex: 1; border-radius: 4px; background: rgba(255, 255, 255, .1); transition: background .3s; }
-  .steps i.on { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-
-  label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 550; }
-  .field input, .field select {
-    width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255, 255, 255, .06);
-    color: var(--fg); font-size: 15px; outline: none; transition: border-color .2s, background .2s;
-  }
-  .field input:focus, .field select:focus { border-color: var(--accent); background: rgba(255, 255, 255, .09); }
-  .field small { color: var(--faint); font-weight: 400; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
-
-  .choices { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .choice {
-    text-align: left; padding: 14px; border-radius: 18px; border: 1px solid var(--stroke); background: rgba(255, 255, 255, .05);
-    display: grid; gap: 4px; align-content: start; transition: border-color .2s, background .2s, transform .1s;
-  }
-  .choice:active { transform: scale(.98); }
-  .choice .ic { font-size: 22px; }
-  .choice b { font-size: 14.5px; }
-  .choice span { font-size: 12.5px; color: var(--muted); }
-  .choice.on { border-color: var(--accent); background: rgba(90, 200, 250, .12); box-shadow: 0 0 0 3px rgba(90, 200, 250, .15); }
-  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pills button { border: 1px solid var(--stroke); background: rgba(255, 255, 255, .05); padding: 8px 14px; border-radius: 99px; font-size: 13.5px; color: var(--muted); }
-  .pills button.on { border-color: var(--accent); color: var(--fg); background: rgba(90, 200, 250, .14); }
-  .group { display: grid; gap: 10px; }
-  .group > .label { font-size: 13px; color: var(--muted); font-weight: 600; }
-
-  .note { padding: 12px 14px; border-radius: 14px; font-size: 13.5px; background: rgba(255, 255, 255, .06); border: 1px solid var(--stroke); }
-  .note.warn { background: rgba(255, 214, 10, .1); border-color: rgba(255, 214, 10, .3); }
-  .note.bad { background: rgba(255, 69, 58, .12); border-color: rgba(255, 69, 58, .35); }
-  .note.ok { background: rgba(48, 209, 88, .1); border-color: rgba(48, 209, 88, .3); }
-
-  .scan { display: grid; justify-items: center; gap: 16px; padding: 26px 0 10px; text-align: center; }
-  .ring { width: 92px; height: 92px; border-radius: 50%; position: relative; display: grid; place-items: center; font-size: 34px;
-    background: radial-gradient(circle, rgba(90, 200, 250, .25), transparent 65%); }
-  .ring::before, .ring::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: pulse 2s infinite; }
-  .ring::after { animation-delay: 1s; }
-  @keyframes pulse { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+  @keyframes up { from { transform: translateY(100%); } }
+  .steps { display: flex; gap: 6px; padding: 0 22px 4px; }
+  .steps i { height: 4px; flex: 1; border-radius: 4px; background: rgba(160, 205, 255, .12); transition: background .35s; }
+  .steps i.on { background: var(--grad); }
+  .scan { display: grid; justify-items: center; gap: 14px; padding: 24px 0 8px; text-align: center; }
+  .ring { width: 96px; height: 96px; border-radius: 50%; position: relative; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(40, 190, 230, .28), transparent 66%); }
+  .ring img { width: 54px; }
+  .ring::before, .ring::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--teal); opacity: 0; animation: pulse 2.2s infinite; }
+  .ring::after { animation-delay: 1.1s; border-color: var(--orange); }
+  @keyframes pulse { 0% { transform: scale(.55); opacity: .9; } 100% { transform: scale(1.55); opacity: 0; } }
   .found { display: flex; gap: 14px; align-items: center; padding: 14px; }
-  .found .big { font-size: 30px; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: rgba(48, 209, 88, .15); }
-
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .found .big { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: rgba(52, 211, 153, .16); color: var(--ok); font-size: 26px; flex: none; }
+  .bar-p { height: 8px; border-radius: 6px; background: rgba(160, 205, 255, .12); overflow: hidden; margin-top: 4px; }
+  .bar-p i { display: block; height: 100%; width: 0; background: var(--grad); transition: width .5s; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .gallery img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; cursor: zoom-in; background: #000; }
   .viewer { width: 100%; border-radius: 18px; background: #000; display: block; max-height: 60vh; object-fit: contain; }
-  .range { width: 100%; accent-color: var(--accent); }
+  .models { display: grid; gap: 8px; }
+  .model { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--stroke); background: rgba(160, 205, 255, .04); }
+  .model.on { border-color: var(--teal); background: rgba(40, 190, 230, .1); }
+  .model .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .model .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--grad); color: #fff; flex: none; }
 
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; padding: 12px 18px; border-radius: 16px;
-    background: rgba(40, 44, 56, .85); border: 1px solid var(--stroke-strong); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
-    font-size: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); animation: rise .3s ease; }
+  /* ============================================================ camera view (live + PTZ) */
+  .cv { display: grid; grid-template-columns: 1fr 300px; }
+  .cv .stage { position: relative; background: #000; min-height: 260px; display: grid; place-items: center; overflow: hidden; }
+  .cv .stage img.live { width: 100%; height: 100%; object-fit: contain; display: block; max-height: 72vh; }
+  .cv .stage .over { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
+  .cv .stage .over .spacer { flex: 1; }
+  .cv .side { padding: 16px; display: grid; gap: 18px; align-content: start; border-left: 1px solid var(--stroke); }
+  .stage.fs, .stage:fullscreen { position: fixed; inset: 0; z-index: 90; border-radius: 0; }
+  .stage.fs img.live, .stage:fullscreen img.live { max-height: 100vh; height: 100vh; }
+  @media (max-width: 860px) { .cv { grid-template-columns: 1fr; } .cv .side { border-left: 0; } }
+  .pad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 6px; justify-content: center; }
+  .pad button { border: 1px solid var(--stroke); background: var(--surface-2); border-radius: 17px; display: grid; place-items: center; color: var(--fg);
+    touch-action: none; user-select: none; -webkit-user-select: none; transition: background .12s, transform .1s; }
+  .pad button:active, .pad button.held { background: var(--grad); transform: scale(.94); border-color: transparent; }
+  .pad .mid { background: radial-gradient(circle, rgba(40, 190, 230, .22), rgba(18, 110, 200, .08)); color: var(--teal); }
+  .pad .diag svg { transform: rotate(var(--r)); }
+  .ptz-row { display: flex; gap: 8px; align-items: center; justify-content: center; }
+
+  /* ============================================================ mask editor */
+  .editor { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
+  @media (max-width: 860px) { .editor { grid-template-columns: 1fr; } }
+  .canvas { position: relative; border-radius: 18px; overflow: hidden; background: #000; touch-action: none; user-select: none; cursor: crosshair; min-height: 120px; }
+  .canvas img { width: 100%; display: block; pointer-events: none; }
+  .canvas .r { position: absolute; background: rgba(0, 0, 0, .82); border: 2px solid var(--orange); border-radius: 3px; }
+  .canvas .r.other { border-color: rgba(160, 205, 255, .5); background: rgba(0, 0, 0, .5); }
+  .canvas .r button { position: absolute; top: -11px; right: -11px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--orange); color: #1c0d00; font-size: 14px; font-weight: 800; line-height: 1; }
+  .canvas .draft { position: absolute; border: 2px dashed var(--teal); background: rgba(40, 190, 230, .18); }
+  .zones { display: grid; gap: 10px; align-content: start; }
+  .zone { padding: 11px 12px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(160, 205, 255, .04); cursor: pointer; display: grid; gap: 6px; }
+  .zone.on { border-color: var(--orange); background: rgba(245, 130, 40, .1); }
+  .zone input.nm { flex: 1; background: none; border: 0; color: var(--fg); font-weight: 650; font-size: 14px; outline: none; min-width: 0; }
+  .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); z-index: 99; padding: 12px 18px; border-radius: 16px;
+    background: rgba(16, 32, 54, .92); border: 1px solid var(--stroke-hi); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
+    font-size: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, .55); animation: rise .3s ease; max-width: calc(100vw - 32px); }
 </style>
 </head>
 <body>
-<div class="top">
-  <div class="brand"><div class="logo">🐦</div>Alcedo NVR</div>
-  <div class="chips">
-    <span class="chip" id="chip-ver">…</span>
-    <span class="chip" id="chip-disk">…</span>
-    <span class="chip" id="chip-ai">…</span>
-  </div>
-  <nav class="seg" id="nav">
-    <button data-view="home" class="on">Übersicht</button>
-    <button data-view="timeline">Zeitverlauf</button>
-    <button data-view="events">Ereignisse</button>
-    <button data-view="cameras">Kameras</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-live" viewBox="0 0 24 24"><rect x="2.5" y="5" width="13" height="14" rx="3"/><path d="m15.5 10 6-3.5v11l-6-3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3 1a7.7 7.7 0 0 0-2.6-1.5L14.2 2.6h-4l-.4 2.5a7.7 7.7 0 0 0-2.6 1.5l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-1a7.7 7.7 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.3 1 2-3.4z"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="i-mask" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><rect x="6" y="8" width="7" height="5" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 7.5h3l1.6-2.5h6.8L17 7.5h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></symbol>
+</svg>
+
+<div class="bar">
+  <div class="brand"><img src="logo.png" alt=""><div class="word"><b>Alcedo</b><span>NVR</span></div></div>
+  <div class="status"><span class="chip" id="chip-disk">…</span><span class="chip" id="chip-ai">…</span></div>
+  <nav class="tabs" id="tabs">
+    <button data-view="live" class="on"><svg class="i"><use href="#i-live"/></svg>Live</button>
+    <button data-view="events"><svg class="i"><use href="#i-bell"/></svg>Ereignisse</button>
+    <button data-view="timeline"><svg class="i"><use href="#i-clock"/></svg>Verlauf</button>
+    <button data-view="settings"><svg class="i"><use href="#i-gear"/></svg>Einstellungen</button>
   </nav>
 </div>
 
 <main>
-  <!-- overview -->
-  <section id="view-home">
-    <div class="head"><div><h2>Kameras</h2><div class="sub" id="home-sub"></div></div>
-      <button class="btn" data-action="wizard">＋ Kamera hinzufügen</button></div>
-    <div class="grid" id="home-cams"></div>
-    <div class="head"><div><h2>Letzte Ereignisse</h2><div class="sub">Von der lokalen KI geprüft</div></div>
-      <button class="btn small" data-goto="events">Alle anzeigen</button></div>
-    <div class="strip" id="home-events"></div>
+  <section id="view-live">
+    <div class="title"><div><h1>Live</h1><div class="sub" id="live-sub"></div></div>
+      <div class="toolbar">
+        <div class="seg" id="live-mode"><button data-m="snap" class="on">Standbild</button><button data-m="live">Live</button></div>
+        <button class="btn icon" id="wall-btn" title="Live-Wand im Vollbild"><svg class="i"><use href="#i-grid"/></svg></button>
+        <button class="btn primary" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Kamera</button>
+      </div></div>
+    <div class="grid" id="live-grid"></div>
+    <h2>Letzte Ereignisse <button class="btn s ghost" data-goto="events">Alle <svg class="i"><use href="#i-chev"/></svg></button></h2>
+    <div class="strip" id="live-events"></div>
   </section>
 
-  <!-- timeline -->
+  <section id="view-events" hidden>
+    <div class="title"><div><h1>Ereignisse</h1><div class="sub">Von der lokalen KI geprüft</div></div>
+      <div class="seg" id="ev-filter"><button data-f="all" class="on">Alle</button><button data-f="c">Alarme</button><button data-f="r">Verworfen</button><button data-f="p">In Prüfung</button></div></div>
+    <div class="grid" id="ev-grid"></div>
+  </section>
+
   <section id="view-timeline" hidden>
-    <div class="head"><div><h2>Zeitverlauf</h2><div class="sub">Balken anklicken spielt die Aufnahme ab dieser Zeit ab</div></div></div>
+    <div class="title"><div><h1>Verlauf</h1><div class="sub">Tippe in eine Zeile, um die Aufnahme ab dieser Zeit zu sehen</div></div></div>
     <div class="tl-bar">
-      <button class="btn small" id="tl-prev">‹</button>
+      <button class="btn icon" id="tl-prev"><svg class="i"><use href="#i-left"/></svg></button>
       <input type="date" id="tl-day">
-      <button class="btn small" id="tl-next">›</button>
-      <button class="btn small" id="tl-today">Heute</button>
-      <div class="legend"><span><i style="background:var(--bad)"></i>Alarm</span><span><i style="background:rgba(255,255,255,.35)"></i>verworfen</span>
-        <span><i style="background:var(--warn)"></i>in Prüfung</span><span><i style="background:linear-gradient(90deg,var(--accent),var(--accent-2))"></i>Aufnahme</span></div>
+      <button class="btn icon" id="tl-next"><svg class="i"><use href="#i-right"/></svg></button>
+      <button class="btn s" id="tl-today">Heute</button>
+      <div class="legend"><span><i style="background:var(--orange)"></i>Alarm</span><span><i style="background:rgba(160,205,255,.4)"></i>verworfen</span>
+        <span><i style="background:var(--teal)"></i>in Prüfung</span><span><i style="background:var(--grad)"></i>Aufnahme</span></div>
     </div>
     <div class="glass tl" id="tl"></div>
     <div class="glass player" id="tl-player" hidden><video id="tl-video" controls playsinline></video><div class="cap" id="tl-cap"></div></div>
   </section>
 
-  <!-- events -->
-  <section id="view-events" hidden>
-    <div class="head"><div><h2>Ereignisse</h2><div class="sub">Die letzten 100 Ereignisse aller Kameras</div></div>
-      <div class="filters" id="ev-filter">
-        <button data-f="all" class="on">Alle</button><button data-f="c">Alarme</button><button data-f="r">Verworfen</button><button data-f="p">In Prüfung</button>
-      </div></div>
-    <div class="grid" id="ev-grid"></div>
-  </section>
-
-  <!-- cameras -->
-  <section id="view-cameras" hidden>
-    <div class="head"><div><h2>Kameras verwalten</h2><div class="sub">Aufnahmeart, Aufnahme und Erkennung pro Kamera</div></div>
-      <button class="btn primary" data-action="wizard">＋ Kamera hinzufügen</button></div>
-    <div class="list" id="cam-list"></div>
-    <div class="head"><div><h2>Verbindung</h2><div class="sub">Nur für die manuelle Einrichtung der Integration nötig</div></div></div>
-    <div class="glass conn">
-      <div>Host <code id="conn-host">–</code> · Port <code>8765</code></div>
-      <div>API-Key <code id="conn-key">verborgen</code> <button class="btn small" id="conn-show">Anzeigen</button></div>
+  <section id="view-settings" hidden>
+    <div class="title"><div><h1>Einstellungen</h1><div class="sub" id="set-sub"></div></div></div>
+    <h2>Kameras <button class="btn s" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Hinzufügen</button></h2>
+    <div class="glass list" id="set-cams"></div>
+    <h2>Intelligenz</h2>
+    <div class="glass list">
+      <div class="row tap" data-action="ai"><div class="ico blue"><svg class="i"><use href="#i-spark"/></svg></div>
+        <div class="grow"><b>Lokale KI-Prüfung</b><span class="muted small" id="set-ai">…</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div>
+    <h2>Home Assistant</h2>
+    <div class="glass list">
+      <div class="row"><div class="ico brown"><svg class="i"><use href="#i-link"/></svg></div>
+        <div class="grow"><b>Verbindung für die Integration</b><span class="muted small">Nur für die manuelle Einrichtung nötig – normalerweise findet Home Assistant Alcedo selbst.</span>
+          <div class="small" id="conn" hidden>Host <code id="conn-host"></code> · Port <code>8765</code> · API-Key <code id="conn-key"></code></div></div>
+        <button class="btn s" id="conn-show">Anzeigen</button></div>
+    </div>
+    <p class="faint small" style="text-align:center;margin-top:28px" id="about"></p>
   </section>
 </main>
-
 <div id="layer"></div>
 
 <script>
 "use strict";
-/* ============================================================ helpers */
+/* ================================================================== helpers */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const enc = encodeURIComponent;
+const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 const when = ts => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
 const hms = ts => new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("alcedo." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("alcedo." + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
 async function api(url, opts = {}) {
-  const res = await fetch(url, opts.body ? { ...opts, headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.body) } : opts);
+  const init = opts.body ? { ...opts, headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.body) } : opts;
+  const res = await fetch(url, init);
   if (!res.ok) { const text = await res.text().catch(() => ""); const err = new Error(text || res.statusText); err.status = res.status; throw err; }
-  return res.headers.get("content-type")?.includes("json") ? res.json() : res.text();
+  return (res.headers.get("content-type") || "").includes("json") ? res.json() : res.text();
 }
-function toast(text) {
-  const el = document.createElement("div"); el.className = "toast"; el.textContent = text;
-  document.body.append(el); setTimeout(() => el.remove(), 3200);
-}
+function toast(text) { const el = document.createElement("div"); el.className = "toast"; el.textContent = text; document.body.append(el); setTimeout(() => el.remove(), 3400); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const LABELS = { person: "Person", vehicle: "Fahrzeug", animal: "Tier", motion: "Bewegung", alarm: "Alarm", alarm_input: "Alarmeingang", audio: "Geräusch" };
+const LABELS = { person: "Person", vehicle: "Fahrzeug", animal: "Tier", motion: "Bewegung", alarm: "Alarm", alarm_input: "Alarmeingang", audio: "Geräusch", test: "Test" };
 const TYPE = { reolink: "Reolink", instar: "INSTAR", ring: "Ring", generic: "RTSP-Kamera" };
 const CAPTURE = {
   both: { ic: "🎞️", t: "Video + Bilder", d: "Clip mit Vorlauf und bis zu 10 Bilder" },
@@ -347,197 +439,206 @@ const CAPTURE = {
   images: { ic: "🖼️", t: "Nur Bilder", d: "Bildserie, keine Daueraufnahme – spart Speicher" },
 };
 const RECORD = {
-  events: { ic: "⏺️", t: "Bei Alarm", d: "Aufnahme mit Vorlauf, nur Alarme werden behalten" },
-  continuous: { ic: "♾️", t: "Dauerhaft", d: "24/7 im Zeitverlauf, braucht viel Speicher" },
+  events: { ic: "⏺️", t: "Bei Alarm", d: "Aufnahme mit Vorlauf, behalten werden nur Alarme" },
+  continuous: { ic: "♾️", t: "Dauerhaft", d: "24/7 im Verlauf, braucht viel Speicher" },
   on_demand: { ic: "🔋", t: "Nur bei Bedarf", d: "Stream nur während eines Alarms (Ring, Akku)" },
 };
-const DETECT = {
-  auto: { t: "Automatisch", d: "Kamera-KI bei Reolink/INSTAR, sonst Bewegung" },
-  camera: { t: "Kamera", d: "Alarme der Kamera selbst" },
-  motion: { t: "Bewegung", d: "Eigene Bewegungserkennung" },
-  both: { t: "Beides", d: "Kamera und Bewegung" },
-  off: { t: "Keine", d: "Nur über Home Assistant auslösen" },
-};
+const DETECT = { auto: "Automatisch", camera: "Kamera", motion: "Bewegung", both: "Beides", off: "Keine" };
 const OBJECTS = ["person", "vehicle", "animal", "motion"];
 const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e.confirmed ? "c" : "r";
 const STATE_TEXT = { c: "Alarm", r: "Kein Alarm", p: "Wird geprüft" };
 
-let INFO = null, EVENTS = [], VIEW = "home", FILTER = "all";
+let INFO = null, EVENTS = [], VIEW = "live", FILTER = "all", LIVE = store.get("live", false);
 
-/* ============================================================ navigation */
+/* ================================================================== navigation */
 function show(view) {
   VIEW = view;
-  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
-  ["home", "timeline", "events", "cameras"].forEach(v => $("#view-" + v).hidden = v !== view);
+  $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+  ["live", "events", "timeline", "settings"].forEach(v => { $("#view-" + v).hidden = v !== view; });
+  if (view !== "live") { stopTiles($("#live-grid")); $("#live-grid").dataset.sig = ""; }
   refresh();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
-$$("#nav button").forEach(b => b.onclick = () => show(b.dataset.view));
+$$("#tabs button").forEach(b => { b.onclick = () => show(b.dataset.view); });
 document.addEventListener("click", ev => {
-  const go = ev.target.closest("[data-goto]"); if (go) show(go.dataset.goto);
-  const act = ev.target.closest("[data-action=wizard]"); if (act) wizard();
+  const go = ev.target.closest("[data-goto]"); if (go) { show(go.dataset.goto); return; }
+  const act = ev.target.closest("[data-action]"); if (!act) return;
+  if (act.dataset.action === "add-camera") cameraWizard();
+  if (act.dataset.action === "ai") aiGuide();
 });
 
-/* ============================================================ data */
+/* ================================================================== data */
 async function loadInfo() {
   INFO = await api("ui/info");
-  $("#chip-ver").innerHTML = `v${esc(INFO.version)}`;
   const used = INFO.storage.used_percent;
   const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
   $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Speicher ${used ?? "?"} %`;
-  $("#chip-ai").innerHTML = INFO.llm.enabled
-    ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>KI ${esc(INFO.llm.model)}`
-    : `<span class="dot"></span>KI aus`;
+  $("#chip-ai").innerHTML = INFO.llm.enabled ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>KI ${esc(INFO.llm.model)}` : `<span class="dot"></span>KI aus`;
+  $("#about").textContent = `Alcedo NVR ${INFO.version} · lokal, ohne Cloud`;
 }
 async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); }
+const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
+const snapUrl = (cam, raw = false) => `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Date.now()}${raw ? "&raw=1" : ""}`;
+const liveUrl = (cam, width = 1280) => `ui/cameras/${enc(cam.id)}/live.mjpeg?width=${width}`;
+const eventThumb = e => e.snapshot_path ? `ui/events/${enc(e.id)}/snapshot.jpg` : (e.images || []).length ? `ui/events/${enc(e.id)}/images/1.jpg` : "";
 
-function snapUrl(cam) { return `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Math.floor(Date.now() / 15000)}`; }
-function eventThumb(e) {
-  if (e.snapshot_path) return `ui/events/${enc(e.id)}/snapshot.jpg`;
-  if ((e.images || []).length) return `ui/events/${enc(e.id)}/images/1.jpg`;
-  return "";
-}
-
-/* ============================================================ overview */
-function camCard(c) {
-  const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
+/* ================================================================== live grid */
+function stopTiles(root) { $$("img[data-live]", root || document).forEach(img => { img.removeAttribute("src"); }); }
+function tileHtml(c, live) {
   const cap = CAPTURE[c.capture] || CAPTURE.both;
-  const active = c.active_event;
-  return `<article class="glass cam">
-    <div class="media"><img loading="lazy" src="${snapUrl(c)}" alt="" onerror="this.style.opacity=0">
-      <div class="over">${active ? `<span class="badge live">● Ereignis</span>` : ""}
-        <span class="badge">${cap.ic} ${esc(cap.t)}</span>${c.recording ? `<span class="badge">⏺ Aufnahme</span>` : ""}</div></div>
-    <div class="body">
-      <div class="row"><span class="name">${esc(c.name)}</span><span class="chip"><span class="dot ${online}"></span>${online === "ok" ? "online" : online === "bad" ? "offline" : "–"}</span></div>
-      <div class="row"><div class="stats"><span><b>${c.today.events}</b> Ereignisse</span><span><b>${c.today.confirmed}</b> Alarme</span></div>
-        <label class="switch" title="Alarmerkennung"><input type="checkbox" data-detect="${esc(c.id)}" ${c.detection ? "checked" : ""}><span></span></label></div>
-    </div></article>`;
+  const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
+  const isLive = live && c.live;
+  return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${isLive ? liveUrl(c, 960) : snapUrl(c)}" alt="" onerror="this.style.opacity=0">
+    <div class="shade"></div>
+    <div class="top">${c.active_event ? `<span class="badge alarm">● Ereignis</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
+      ${(c.masks_active || []).length ? `<span class="badge mask">${icon("mask")} ${c.masks_active.length}</span>` : ""}
+      <span style="flex:1"></span><span class="badge"><span class="dot ${online}"></span>${cap.ic}</span></div>
+    <div class="bottom"><span class="name">${esc(c.name)}</span>
+      <span class="stats"><span><b>${c.today.confirmed}</b> Alarme</span><span><b>${c.today.events}</b> Ereign.</span></span></div>
+  </article>`;
 }
+function renderLive() {
+  const cams = INFO.cameras;
+  $("#live-sub").textContent = cams.length ? `${cams.length} Kamera${cams.length > 1 ? "s" : ""} · heute ${cams.reduce((n, c) => n + c.today.confirmed, 0)} Alarme` : "";
+  $$("#live-mode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "live") === LIVE));
+  const grid = $("#live-grid");
+  const sig = cams.map(c => `${c.id}:${!!c.active_event}:${(c.masks_active || []).join(".")}:${c.today.events}`).join("|") + LIVE;
+  if (grid.dataset.sig !== sig) {           // only rebuild when something changed (keeps live streams open)
+    stopTiles(grid);
+    grid.dataset.sig = sig;
+    grid.innerHTML = cams.map(c => tileHtml(c, LIVE)).join("") || `<div class="glass empty" style="grid-column:1/-1"><img src="logo.png" alt="">
+      <b style="font-size:18px">Willkommen bei Alcedo</b><span class="muted">Füge deine erste Kamera hinzu – Alcedo erkennt Typ und Stream selbst.</span>
+      <button class="btn primary" data-action="add-camera">${icon("plus")}Erste Kamera hinzufügen</button></div>`;
+    $$(".tile", grid).forEach(t => { t.onclick = () => cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); });
+  } else {
+    $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }); });
+  }
+  $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">Noch keine Ereignisse.</span></div>`;
+  bindEvents($("#live-events"));
+}
+$$("#live-mode button").forEach(b => { b.onclick = () => { LIVE = b.dataset.m === "live"; store.set("live", LIVE); renderLive(); }; });
+$("#wall-btn").onclick = () => liveWall();
+
+function fullscreen(el) {
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  const fallback = () => el.classList.add("fs");
+  if (!req) { fallback(); return; }
+  try { const p = req.call(el); if (p && p.catch) p.catch(fallback); } catch { fallback(); }
+}
+function exitFullscreen(el) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); el.classList.remove("fs"); }
+
+function liveWall() {
+  const cams = INFO?.cameras || []; if (!cams.length) return;
+  const cols = Math.ceil(Math.sqrt(cams.length)), rows = Math.ceil(cams.length / cols);
+  const wall = document.createElement("div");
+  wall.className = "wall";
+  wall.style.gridTemplateColumns = `repeat(${cols}, 1fr)`; wall.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+  wall.innerHTML = cams.map(c => `<div class="tile" data-cam="${esc(c.id)}">
+      <img data-live="${c.live ? liveUrl(c, Math.round(1920 / cols)) : ""}" src="${c.live ? liveUrl(c, Math.round(1920 / cols)) : snapUrl(c)}" alt="" style="object-fit:contain">
+      <div class="top"><span class="badge">${esc(c.name)}</span>${c.live ? `<span class="badge live">LIVE</span>` : ""}</div></div>`).join("")
+    + `<button class="btn icon close" title="Schließen">${icon("x")}</button>`;
+  document.body.append(wall);
+  stopTiles($("#live-grid"));
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    stopTiles(wall); wall.remove(); document.removeEventListener("keydown", onKey); document.removeEventListener("fullscreenchange", onFs);
+    $("#live-grid").dataset.sig = ""; renderLive();
+  };
+  const onKey = ev => { if (ev.key === "Escape") close(); };
+  const onFs = () => { if (!document.fullscreenElement) close(); };
+  $(".close", wall).onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(close); else close(); };
+  $$(".tile", wall).forEach(t => { t.onclick = () => { const cam = cams.find(c => c.id === t.dataset.cam); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); close(); cameraView(cam); }; });
+  document.addEventListener("keydown", onKey);
+  const req = wall.requestFullscreen || wall.webkitRequestFullscreen;
+  if (req) { try { const p = req.call(wall); if (p && p.then) p.then(() => document.addEventListener("fullscreenchange", onFs)).catch(() => {}); } catch { /* fake fullscreen */ } }
+}
+
+/* ================================================================== events */
 function evCard(e) {
   const s = stateOf(e), thumb = eventThumb(e), v = e.verdict;
   const media = e.clip_path ? "🎬" : (e.images || []).length ? `🖼️ ${e.images.length}` : "";
   return `<article class="glass ev" data-event="${esc(e.id)}">
-    <div class="media">${thumb ? `<img loading="lazy" src="${thumb}" alt="">` : ""}<div class="over"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
-    <div class="body"><div class="row"><b>${esc(camName(e.camera))}</b><span class="faint" style="font-size:12.5px">${when(e.start)}</span></div>
+    <div class="pic">${thumb ? `<img loading="lazy" src="${thumb}" alt="">` : ""}<div class="badges"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
+    <div class="body"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(camName(e.camera))}</b><span class="faint small">${when(e.start)}</span></div>
       <div class="desc">${v ? esc(v.description) : esc((e.labels || []).map(l => LABELS[l] || l).join(", "))}</div></div></article>`;
 }
-const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
-
-function renderHome() {
-  const cams = INFO.cameras;
-  $("#home-sub").textContent = cams.length ? `${cams.length} Kamera${cams.length > 1 ? "s" : ""} · heute ${cams.reduce((n, c) => n + c.today.confirmed, 0)} Alarme` : "";
-  $("#home-cams").innerHTML = cams.map(camCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><div class="icon">📷</div>
-    <b>Noch keine Kamera</b><span class="muted">Der Assistent führt dich in drei Schritten durch – Typ und Stream-Pfade erkennt Alcedo selbst.</span>
-    <button class="btn primary" data-action="wizard">Erste Kamera hinzufügen</button></div>`;
-  $("#home-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">Noch keine Ereignisse.</span></div>`;
-  bindCommon();
-}
-function bindCommon() {
-  $$("[data-detect]").forEach(el => el.onchange = async () => {
-    await api(`ui/cameras/${enc(el.dataset.detect)}/detection`, { method: "POST", body: { enabled: el.checked } });
-    toast(el.checked ? "Alarmerkennung aktiv" : "Alarmerkennung pausiert");
-  });
-  $$("[data-event]").forEach(el => el.onclick = () => openEvent(el.dataset.event));
-}
-
-/* ============================================================ events */
+function bindEvents(root) { $$("[data-event]", root).forEach(el => { el.onclick = () => openEvent(el.dataset.event); }); }
 function renderEvents() {
   const list = EVENTS.filter(e => FILTER === "all" || stateOf(e) === FILTER);
   $("#ev-grid").innerHTML = list.map(evCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><span class="muted">Keine Ereignisse.</span></div>`;
-  bindCommon();
+  bindEvents($("#ev-grid"));
 }
-$$("#ev-filter button").forEach(b => b.onclick = () => {
-  FILTER = b.dataset.f; $$("#ev-filter button").forEach(x => x.classList.toggle("on", x === b)); renderEvents();
-});
-
-function openEvent(id) {
-  const e = EVENTS.find(x => x.id === id); if (!e) return;
+$$("#ev-filter button").forEach(b => { b.onclick = () => { FILTER = b.dataset.f; $$("#ev-filter button").forEach(x => x.classList.toggle("on", x === b)); renderEvents(); }; });
+async function openEvent(id) {
+  let e = EVENTS.find(x => x.id === id);
+  if (!e) { await loadEvents(200); e = EVENTS.find(x => x.id === id); if (!e) return; }
   const s = stateOf(e), v = e.verdict, images = e.images || [];
-  const sheet = openSheet(`<header><h3>${esc(camName(e.camera))} · ${when(e.start)}</h3><button class="x" data-close>✕</button></header>
+  const sheet = openSheet(`<header><h3>${esc(camName(e.camera))} · ${when(e.start)}</h3><button class="x" data-close>${icon("x")}</button></header>
     <div class="content">
       ${e.clip_path ? `<video class="viewer" src="ui/events/${enc(e.id)}/clip.mp4" controls autoplay playsinline></video>`
         : images.length ? `<img class="viewer" id="ev-big" src="ui/events/${enc(e.id)}/images/1.jpg" alt="">`
         : e.snapshot_path ? `<img class="viewer" src="ui/events/${enc(e.id)}/snapshot.jpg" alt="">` : ""}
-      ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img="${i + 1}" src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
-      <div class="row" style="justify-content:flex-start;gap:8px"><span class="state ${s}">${STATE_TEXT[s]}</span>
-        ${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
-      ${v ? `<div class="note">${esc(v.description)}<div class="faint" style="margin-top:4px;font-size:12.5px">Sicherheit ${Math.round(v.confidence * 100)} % · geprüft in ${v.seconds} s</div></div>` : ""}
+      ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
+      <div class="pills" style="align-items:center"><span class="state ${s}">${STATE_TEXT[s]}</span>${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
+      ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Sicherheit ${Math.round(v.confidence * 100)} % · geprüft in ${v.seconds} s</div></div>` : ""}
     </div>`, true);
-  $$("[data-img]", sheet).forEach(img => img.onclick = () => {
-    const big = $("#ev-big", sheet);
-    if (big) big.src = img.src; else window.open(img.src, "_blank");
-  });
+  $$("[data-img]", sheet).forEach(img => { img.onclick = () => { const big = $("#ev-big", sheet); if (big) big.src = img.src; else window.open(img.src, "_blank"); }; });
 }
 
-/* ============================================================ timeline */
+/* ================================================================== timeline */
 const dayInput = $("#tl-day");
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 dayInput.value = iso(new Date());
 const pct = (ts, tl) => ((ts - tl.start) / 86400 * 100).toFixed(3) + "%";
-function play(url, text) {
-  $("#tl-player").hidden = false;
-  const v = $("#tl-video"); v.src = url; v.play().catch(() => {});
-  $("#tl-cap").textContent = text;
-}
+function play(url, text) { $("#tl-player").hidden = false; const v = $("#tl-video"); v.src = url; v.play().catch(() => {}); $("#tl-cap").textContent = text; }
 $("#tl-video").onerror = () => { $("#tl-cap").textContent = "Zu dieser Zeit gibt es keine Aufnahme."; };
 async function renderTimeline() {
-  const tl = await api("ui/timeline?day=" + dayInput.value);
-  const now = Date.now() / 1000;
+  const tl = await api("ui/timeline?day=" + dayInput.value), now = Date.now() / 1000;
   let html = `<div class="tl-scale">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span style="left:${h / 24 * 100}%">${h}:00</span>`).join("")}</div>`;
   html += tl.cameras.map(c => `<div class="tl-row"><div class="tl-name" title="${esc(c.name)}">${esc(c.name)}</div>
     <div class="tl-track" data-cam="${esc(c.id)}" data-name="${esc(c.name)}">
       ${c.recordings.map(([a, b]) => `<div class="tl-rec" style="left:${pct(a, tl)};width:${((b - a) / 86400 * 100).toFixed(3)}%"></div>`).join("")}
-      ${c.events.map(e => `<div class="tl-ev ${stateOf(e)}" data-ev="${esc(e.id)}" data-clip="${e.has_clip}" data-images="${e.images || 0}"
-        style="left:${pct(e.start, tl)}" title="${hms(e.start)} ${esc((e.labels || []).map(l => LABELS[l] || l).join(", "))} ${esc(e.description || "")}"></div>`).join("")}
+      ${c.events.map(e => `<div class="tl-ev ${stateOf(e)}" data-ev="${esc(e.id)}" data-clip="${e.has_clip}" style="left:${pct(e.start, tl)}"
+        title="${hms(e.start)} ${esc((e.labels || []).map(l => LABELS[l] || l).join(", "))} ${esc(e.description || "")}"></div>`).join("")}
       ${now > tl.start && now < tl.end ? `<div class="tl-now" style="left:${pct(now, tl)}"></div>` : ""}
     </div></div>`).join("") || `<div class="empty"><span class="muted">Keine Kameras.</span></div>`;
   const box = $("#tl"); box.innerHTML = html;
-  $$(".tl-ev", box).forEach(el => el.onclick = ev => {
-    ev.stopPropagation();
-    if (el.dataset.clip === "true") play(`ui/events/${enc(el.dataset.ev)}/clip.mp4`, el.title);
-    else { if (!EVENTS.find(x => x.id === el.dataset.ev)) loadEvents(100).then(() => openEvent(el.dataset.ev)); else openEvent(el.dataset.ev); }
-  });
-  $$(".tl-track", box).forEach(track => track.onclick = ev => {
-    const r = track.getBoundingClientRect();
-    const ts = tl.start + (ev.clientX - r.left) / r.width * 86400 - 10;
+  $$(".tl-ev", box).forEach(el => { el.onclick = ev => { ev.stopPropagation(); if (el.dataset.clip === "true") play(`ui/events/${enc(el.dataset.ev)}/clip.mp4`, el.title); else openEvent(el.dataset.ev); }; });
+  $$(".tl-track", box).forEach(track => { track.onclick = ev => {
+    const r = track.getBoundingClientRect(), ts = tl.start + (ev.clientX - r.left) / r.width * 86400 - 10;
     play(`ui/cameras/${enc(track.dataset.cam)}/recording.mp4?start=${Math.floor(ts)}&duration=60`, `${track.dataset.name}: Aufnahme ab ${hms(ts)}`);
-  });
+  }; });
 }
 const shiftDay = n => { const d = new Date(dayInput.value); d.setDate(d.getDate() + n); dayInput.value = iso(d); renderTimeline(); };
-$("#tl-prev").onclick = () => shiftDay(-1);
-$("#tl-next").onclick = () => shiftDay(1);
+$("#tl-prev").onclick = () => shiftDay(-1); $("#tl-next").onclick = () => shiftDay(1);
 $("#tl-today").onclick = () => { dayInput.value = iso(new Date()); renderTimeline(); };
 dayInput.onchange = renderTimeline;
 
-/* ============================================================ cameras tab */
-function renderCameras() {
-  $("#cam-list").innerHTML = INFO.cameras.map(c => {
-    const cap = CAPTURE[c.capture] || CAPTURE.both;
-    const managed = c.source === "ha";
-    return `<div class="glass item">
-      <div class="thumb" style="background-image:url('${snapUrl(c)}')"></div>
-      <div class="meta"><div class="name">${esc(c.name)}</div>
-        <div class="tags"><span class="tag">${esc(TYPE[c.type] || c.type)}</span><span class="tag">${cap.ic} ${esc(cap.t)}</span>
-          ${c.capture !== "images" ? `<span class="tag">${esc((RECORD[c.record] || { t: "Keine Aufnahme" }).t)}</span>` : ""}
-          <span class="tag">Erkennung: ${esc((DETECT[c.detect] || { t: c.detect }).t)}</span>
-          <span class="tag">${(c.objects || []).map(o => LABELS[o] || o).join(", ")}</span></div>
-        ${managed ? "" : `<div class="faint" style="font-size:12.5px">In der App-Konfiguration eingetragen – dort ändern.</div>`}</div>
-      <div class="actions">${managed ? `<button class="btn small" data-edit="${esc(c.id)}">Bearbeiten</button>
-        <button class="btn small danger" data-remove="${esc(c.id)}">Entfernen</button>` : ""}</div></div>`;
-  }).join("") || `<div class="glass empty"><div class="icon">📷</div><b>Noch keine Kamera</b>
-    <button class="btn primary" data-action="wizard">Kamera hinzufügen</button></div>`;
-  $$("[data-edit]").forEach(b => b.onclick = () => editCamera(INFO.cameras.find(c => c.id === b.dataset.edit)));
-  $$("[data-remove]").forEach(b => b.onclick = () => removeCamera(INFO.cameras.find(c => c.id === b.dataset.remove)));
+/* ================================================================== settings */
+function renderSettings() {
+  $("#set-sub").textContent = `${INFO.cameras.length} Kameras · Version ${INFO.version}`;
+  $("#set-cams").innerHTML = INFO.cameras.map(c => {
+    const cap = CAPTURE[c.capture] || CAPTURE.both, n = (c.masks || []).length;
+    return `<div class="row tap" data-cam="${esc(c.id)}"><div class="thumb" style="background-image:url('${snapUrl(c)}')"></div>
+      <div class="grow"><b>${esc(c.name)}</b><div class="tags"><span class="tag">${esc(TYPE[c.type] || c.type)}</span><span class="tag">${cap.ic} ${esc(cap.t)}</span>
+        ${c.ptz_controller ? `<span class="tag">${icon("move")} PTZ</span>` : ""}${n ? `<span class="tag">${icon("mask")} ${n} Privatzone${n > 1 ? "n" : ""}</span>` : ""}</div></div>
+      <svg class="i chev"><use href="#i-chev"/></svg></div>`;
+  }).join("") || `<div class="row"><span class="muted">Noch keine Kamera.</span></div>`;
+  $$("#set-cams [data-cam]").forEach(r => { r.onclick = () => cameraView(INFO.cameras.find(c => c.id === r.dataset.cam), "settings"); });
+  $("#set-ai").textContent = INFO.llm.enabled ? `Aktiv · ${INFO.llm.model}${INFO.llm.last_error ? " · letzter Fehler: " + INFO.llm.last_error : ""}`
+    : INFO.llm.configured ? "Eingerichtet, aber ausgeschaltet" : "Noch nicht eingerichtet – Assistent starten";
 }
-$("#conn-show").onclick = async () => {
-  const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn-show").hidden = true;
-};
+$("#conn-show").onclick = async () => { const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn").hidden = false; $("#conn-show").hidden = true; };
 
-/* ============================================================ sheets */
-function openSheet(html, wide = false) {
+/* ================================================================== sheets */
+function openSheet(html, wide = false, onClose = null) {
   const scrim = document.createElement("div"); scrim.className = "scrim";
   scrim.innerHTML = `<div class="sheet${wide ? " wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
-  const close = () => { scrim.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = ev => { if (ev.key === "Escape") close(); };
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; stopTiles(scrim); scrim.remove(); document.removeEventListener("keydown", onKey); if (onClose) onClose(); };
+  const onKey = ev => { if (ev.key === "Escape" && !document.fullscreenElement && !$(".fs") && $("#layer").lastElementChild === scrim) close(); };
   scrim.addEventListener("click", ev => { if (ev.target === scrim || ev.target.closest("[data-close]")) close(); });
   document.addEventListener("keydown", onKey);
   $("#layer").append(scrim);
@@ -545,33 +646,133 @@ function openSheet(html, wide = false) {
   return scrim;
 }
 
-/* settings block shared by wizard and editor */
+/* ================================================================== camera view: live, PTZ, settings */
+function cameraView(cam, tab = "live") {
+  if (!cam) return;
+  stopTiles($("#live-grid"));
+  const sheet = openSheet(`<header><h3>${esc(cam.name)} <span class="tag">${esc(TYPE[cam.type] || cam.type)}</span></h3>
+      <div class="seg" id="cv-tab"><button data-t="live">Live</button><button data-t="settings">Einstellungen</button></div>
+      <button class="x" data-close>${icon("x")}</button></header><div id="cv-body"></div>`, true,
+    () => { $("#live-grid").dataset.sig = ""; refresh(); });
+  const body = $("#cv-body", sheet);
+  const setTab = t => {
+    stopTiles(body);
+    $$("#cv-tab button", sheet).forEach(b => b.classList.toggle("on", b.dataset.t === t));
+    if (t === "live") liveTab(cam, body, sheet); else settingsTab(cam, body, sheet);
+  };
+  $$("#cv-tab button", sheet).forEach(b => { b.onclick = () => setTab(b.dataset.t); });
+  setTab(tab);
+}
+const DIAG = { up_left: -45, up_right: 45, down_left: -135, down_right: 135 };
+function posText(p) {
+  if (!p) return "Ausrichtung: unbekannt";
+  if (p.pan != null) return `Ausrichtung: Schwenk ${Math.round(p.pan)} · Neigung ${Math.round(p.tilt ?? 0)}${p.zoom != null ? ` · Zoom ${Math.round(p.zoom)}` : ""}`;
+  if (p.preset != null) return `Ausrichtung: Position ${Number(p.preset) + 1}`;
+  return "Ausrichtung: unbekannt";
+}
+async function liveTab(cam, body, sheet) {
+  body.innerHTML = `<div class="cv"><div class="stage" id="stage">
+      <img class="live" data-live="${cam.live ? liveUrl(cam) : ""}" src="${cam.live ? liveUrl(cam) : snapUrl(cam)}" alt="">
+      <div class="over">${cam.live ? `<span class="badge live">LIVE</span>` : `<span class="badge">Standbild</span>`}
+        <span class="badge mask" id="cv-masks" hidden></span><span class="spacer"></span>
+        <button class="btn icon s" id="cv-fs" title="Vollbild">${icon("expand")}</button></div></div>
+    <div class="side" id="cv-side"><div class="muted small">Lade Steuerung …</div></div></div>`;
+  const stage = $("#stage", body), side = $("#cv-side", body), mb = $("#cv-masks", body);
+  $("#cv-fs", body).onclick = () => { if (document.fullscreenElement || stage.classList.contains("fs")) exitFullscreen(stage); else fullscreen(stage); };
+  let ptz = { supported: false };
+  try { ptz = await api(`ui/cameras/${enc(cam.id)}/ptz`); } catch { /* no ptz */ }
+  if (!body.isConnected) return;
+  const showMasks = n => { mb.hidden = !n; mb.innerHTML = `${icon("mask")} ${n} Privatzone${n === 1 ? "" : "n"} aktiv`; };
+  showMasks((ptz.masks_active || cam.masks_active || []).length);
+  side.innerHTML = `
+    ${cam.live ? "" : `<div class="note small">Ring-Kameras zeigen live nur während eines Ereignisses – das schont den Akku und Rings eigene Bewegungserkennung.</div>`}
+    ${ptz.supported ? `<div class="group"><div class="label">Schwenken &amp; Neigen</div>
+      <div class="pad">${["up_left", "up", "up_right", "left", "", "right", "down_left", "down", "down_right"].map(d => d
+        ? `<button data-dir="${d}" class="${DIAG[d] !== undefined ? "diag" : ""}" style="--r:${DIAG[d] || 0}deg" aria-label="${d}">${icon(DIAG[d] !== undefined ? "up" : d)}</button>`
+        : `<button class="mid" disabled>${icon("move")}</button>`).join("")}</div>
+      <label class="field">Geschwindigkeit<input class="range" type="range" min="4" max="64" value="${store.get("ptzspeed", 28)}" id="ptz-speed"></label>
+      ${ptz.zoom ? `<div class="ptz-row"><button class="btn" data-zoom="out">${icon("minus")} Zoom</button><button class="btn" data-zoom="in">${icon("plus")} Zoom</button></div>` : ""}
+      ${(ptz.presets || []).length ? `<div class="label">Positionen</div><div class="pills">${ptz.presets.map(p => `<button data-preset="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+      <div class="faint small" id="ptz-pos">${posText(ptz.position)}</div></div>`
+    : `<div class="note small">Diese Kamera lässt sich nicht schwenken${cam.type === "instar" ? " – oder PTZ ist noch nicht eingeschaltet (Einstellungen → Schwenken)" : ""}.</div>`}
+    <div class="group"><div class="label">Aktionen</div>
+      <button class="btn" id="cv-wall">${icon("grid")} Alle Kameras als Live-Wand</button>
+      <a class="btn" href="${snapUrl(cam)}" download="${esc(cam.id)}.jpg">${icon("cam")} Standbild speichern</a></div>`;
+  $("#cv-wall", side).onclick = () => { sheet.close(); liveWall(); };
+  const speed = $("#ptz-speed", side);
+  if (speed) speed.oninput = () => store.set("ptzspeed", +speed.value);
+  const send = b => api(`ui/cameras/${enc(cam.id)}/ptz`, { method: "POST", body: b }).catch(err => toast("Kamera: " + err.message));
+  async function updatePos() {
+    await sleep(1200);
+    try { const p = await api(`ui/cameras/${enc(cam.id)}/ptz`); const el = $("#ptz-pos", side); if (el) el.textContent = posText(p.position); showMasks((p.masks_active || []).length); } catch { /* ignore */ }
+  }
+  const hold = (b, startBody) => {
+    const start = ev => { ev.preventDefault(); b.classList.add("held"); try { b.setPointerCapture(ev.pointerId); } catch { /* */ } send(startBody()); };
+    const end = () => { if (!b.classList.contains("held")) return; b.classList.remove("held"); send({ action: "stop" }).then(updatePos); };
+    b.onpointerdown = start; b.onpointerup = end; b.onpointercancel = end; b.onlostpointercapture = end;
+  };
+  $$("[data-dir]", side).forEach(b => hold(b, () => ({ action: "move", direction: b.dataset.dir, speed: +(speed?.value || 28) })));
+  $$("[data-zoom]", side).forEach(b => hold(b, () => ({ action: "zoom", direction: b.dataset.zoom })));
+  $$("[data-preset]", side).forEach(b => { b.onclick = async () => {
+    $$("[data-preset]", side).forEach(x => x.classList.toggle("on", x === b));
+    await send({ action: "goto", preset: b.dataset.preset }); toast(`Fahre zu „${b.textContent}“ …`); setTimeout(updatePos, 3000);
+  }; });
+}
+
+/* ---------- settings tab of a camera */
+async function settingsTab(cam, body, sheet) {
+  const managed = cam.source === "ha";
+  const s = { capture: cam.capture || "both", record: RECORD[cam.record] ? cam.record : "events", detect: cam.detect, objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
+  body.innerHTML = `<div class="content"><div class="muted small">Lade …</div></div>`;
+  const extra = await api(`ui/cameras/${enc(cam.id)}/settings`).catch(() => ({ ptz: "auto", masks: [] }));
+  if (!body.isConnected) return;
+  const n = (extra.masks || []).length;
+  body.innerHTML = `<div class="content">
+    ${managed ? settingsHtml(s) : `<div class="note">Diese Kamera steht in der App-Konfiguration (Einstellungen → Apps → Alcedo NVR → Konfiguration). Aufnahme und Erkennung änderst du dort – Schwenken und Privatzonen hier.</div>`}
+    <div class="glass list">
+      <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Schwenken / Neigen (PTZ)</b>
+        <span class="muted small">${cam.type === "reolink" ? "Wird bei Reolink automatisch erkannt." : cam.type === "instar" ? "INSTAR: einschalten, wenn die Kamera schwenkbar ist." : "Nur für Reolink und INSTAR."}</span></div>
+        <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "An", off: "Aus" }[m]}</button>`).join("")}</div></div>
+      <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privatzonen</b>
+        <span class="muted small">${n ? `${n} Zone${n > 1 ? "n" : ""} – auch nur für bestimmte Ausrichtungen` : "Bereiche schwärzen – optional nur bei einer bestimmten Ausrichtung"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+    </div></div>
+    <footer>${managed ? `<button class="btn danger" id="rm">Entfernen</button>` : ""}<span class="spacer"></span><button class="btn primary" id="save">Speichern</button></footer>`;
+  if (managed) bindSettings(body, s);
+  let ptzMode = extra.ptz || "auto";
+  $$("#ptz-mode button", body).forEach(b => { b.onclick = () => { ptzMode = b.dataset.m; $$("#ptz-mode button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+  $("#open-masks", body).onclick = () => maskEditor(cam, extra);
+  $("#save", body).onclick = async ev => {
+    ev.currentTarget.disabled = true;
+    try {
+      if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: settingsPayload(s) });
+      if (ptzMode !== (extra.ptz || "auto")) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: { ptz: ptzMode } });
+      sheet.close(); toast("Gespeichert – die Kameras starten kurz neu"); setTimeout(refresh, 3000);
+    } catch (err) { $("#save", body).disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+  };
+  const rm = $("#rm", body);
+  if (rm) rm.onclick = async () => {
+    if (!confirm(`${cam.name} entfernen? Vorhandene Ereignisse bleiben bis zum Ende der Aufbewahrungszeit.`)) return;
+    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} entfernt`); setTimeout(refresh, 2500); }
+    catch (err) { toast("Entfernen fehlgeschlagen: " + err.message); }
+  };
+}
 function settingsHtml(s) {
   return `
     <div class="group"><div class="label">Was soll ein Alarm speichern?</div>
-      <div class="choices" data-pick="capture">${Object.entries(CAPTURE).map(([k, v]) => `
-        <button type="button" class="choice${s.capture === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
+      <div class="choices" data-pick="capture">${Object.entries(CAPTURE).map(([k, v]) => `<button type="button" class="choice${s.capture === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
     <div class="group" data-when-video><div class="label">Wann aufnehmen?</div>
-      <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `
-        <button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
+      <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `<button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
     <div class="group"><div class="label">Wer erkennt Alarme?</div>
-      <div class="pills" data-pick="detect">${Object.entries(DETECT).map(([k, v]) => `<button type="button" class="${s.detect === k ? "on" : ""}" data-v="${k}" title="${esc(v.d)}">${v.t}</button>`).join("")}</div></div>
+      <div class="pills" data-pick="detect">${Object.entries(DETECT).map(([k, v]) => `<button type="button" class="${s.detect === k ? "on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
     <div class="group"><div class="label">Alarm bei</div>
       <div class="pills" data-multi="objects">${OBJECTS.map(o => `<button type="button" class="${s.objects.includes(o) ? "on" : ""}" data-v="${o}">${LABELS[o]}</button>`).join("")}</div></div>
     <div class="group" data-when-motion><div class="label">Empfindlichkeit der Bewegungserkennung <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
       <input class="range" type="range" min="1" max="100" value="${s.motion_sensitivity}" data-sens></div>`;
 }
 function bindSettings(root, s) {
-  const sync = () => {
-    $$("[data-when-video]", root).forEach(el => el.hidden = s.capture === "images");
-    $$("[data-when-motion]", root).forEach(el => el.hidden = !["motion", "both", "auto"].includes(s.detect));
-  };
-  $$("[data-pick]", root).forEach(group => $$("button", group).forEach(b => b.onclick = () => {
-    s[group.dataset.pick] = b.dataset.v; $$("button", group).forEach(x => x.classList.toggle("on", x === b)); sync();
-  }));
-  $$("[data-multi]", root).forEach(group => $$("button", group).forEach(b => b.onclick = () => {
-    b.classList.toggle("on"); s.objects = $$("button.on", group).map(x => x.dataset.v);
-  }));
+  const sync = () => { $$("[data-when-video]", root).forEach(el => { el.hidden = s.capture === "images"; }); $$("[data-when-motion]", root).forEach(el => { el.hidden = !["motion", "both", "auto"].includes(s.detect); }); };
+  $$("[data-pick]", root).forEach(g => $$("button", g).forEach(b => { b.onclick = () => { s[g.dataset.pick] = b.dataset.v; $$("button", g).forEach(x => x.classList.toggle("on", x === b)); sync(); }; }));
+  $$("[data-multi]", root).forEach(g => $$("button", g).forEach(b => { b.onclick = () => { b.classList.toggle("on"); s.objects = $$("button.on", g).map(x => x.dataset.v); }; }));
   const range = $("[data-sens]", root);
   if (range) range.oninput = () => { s.motion_sensitivity = +range.value; $("[data-sens-val]", root).textContent = range.value; };
   sync();
@@ -583,207 +784,399 @@ function settingsPayload(s) {
   return out;
 }
 
-function editCamera(cam) {
-  const s = { capture: cam.capture || "both", record: RECORD[cam.record] ? cam.record : "events", detect: cam.detect,
-    objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
-  const sheet = openSheet(`<header><h3>${esc(cam.name)} bearbeiten</h3><button class="x" data-close>✕</button></header>
-    <div class="content">${settingsHtml(s)}</div>
-    <footer><button class="btn" data-close>Abbrechen</button><button class="btn primary" id="save">Speichern</button></footer>`);
-  bindSettings(sheet, s);
-  $("#save", sheet).onclick = async ev => {
-    ev.target.disabled = true;
-    try {
-      const body = settingsPayload(s);
-      await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body });
-      sheet.close(); toast("Gespeichert – die Kamera startet neu"); setTimeout(refresh, 2500);
-    } catch (err) { ev.target.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+/* ================================================================== privacy mask editor */
+async function maskEditor(cam, extra) {
+  const zones = (extra.masks || []).map(m => ({ ...m, rects: m.rects.map(r => [...r]) }));
+  let sel = zones.length ? 0 : -1, policy = extra.mask_unknown || "apply", recordings = extra.mask_recordings !== false;
+  let ptz = { supported: false };
+  try { ptz = await api(`ui/cameras/${enc(cam.id)}/ptz`); } catch { /* none */ }
+  const sheet = openSheet(`<header><h3>${icon("mask")} Privatzonen · ${esc(cam.name)}</h3><button class="x" data-close>${icon("x")}</button></header>
+    <div class="content">
+      <div class="note small">Ziehe ein Rechteck über den Bereich, der geschwärzt werden soll. Eine Zone gilt <b>immer</b> oder <b>nur bei einer bestimmten Ausrichtung</b>
+        der Kamera – dreht sich die Kamera weg, bleibt das Bild frei.${cam.type === "reolink" ? " Tipp: Schalte die Reolink-eigenen Privatzonen in der Reolink-App aus, sie wandern beim Drehen mit." : ""}</div>
+      <div class="editor">
+        <div class="group"><div class="canvas" id="cv"><img id="mask-img" src="${snapUrl(cam, true)}" alt=""></div>
+          <div class="toolbar"><button class="btn s" id="reload-img">${icon("cam")} Bild neu laden</button>
+            ${ptz.supported ? `<span class="faint small" id="mask-pos">${posText(ptz.position)}</span>` : ""}</div></div>
+        <div class="zones"><div class="zones" id="zone-list"></div>
+          <button class="btn" id="add-zone">${icon("plus")} Neue Zone</button>
+          <div class="group"><div class="label">Ausrichtung unbekannt?</div>
+            <div class="seg" id="policy"><button data-p="apply">Schwärzen</button><button data-p="skip">Nicht schwärzen</button></div>
+            <span class="faint small">Gilt für Zonen mit Ausrichtung, solange Alcedo nicht weiß, wohin die Kamera zeigt.</span></div>
+          <div class="row" style="padding:6px 0;border:0"><div class="grow"><b style="font-size:14px">Auch Aufnahmen schwärzen</b>
+            <span class="faint small">Aufnahmen werden dann neu kodiert (mehr CPU).</span></div><label class="switch"><input type="checkbox" id="rec" ${recordings ? "checked" : ""}><span></span></label></div>
+        </div></div></div>
+    <footer><button class="btn" data-close>Abbrechen</button><span class="spacer"></span><button class="btn primary" id="mask-save">Speichern</button></footer>`, true);
+  const canvas = $("#cv", sheet), img = $("#mask-img", sheet);
+  $("#reload-img", sheet).onclick = async () => {
+    img.src = snapUrl(cam, true);
+    if (ptz.supported) { try { ptz = await api(`ui/cameras/${enc(cam.id)}/ptz`); $("#mask-pos", sheet).textContent = posText(ptz.position); } catch { /* */ } }
   };
-}
-function removeCamera(cam) {
-  const sheet = openSheet(`<header><h3>${esc(cam.name)} entfernen?</h3><button class="x" data-close>✕</button></header>
-    <div class="content"><div class="muted">Alcedo nimmt diese Kamera nicht mehr auf. Vorhandene Ereignisse bleiben bis zum Ende der Aufbewahrungszeit.</div></div>
-    <footer><button class="btn" data-close>Abbrechen</button><button class="btn danger" id="rm">Entfernen</button></footer>`);
-  $("#rm", sheet).onclick = async () => {
-    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} entfernt`); setTimeout(refresh, 2000); }
-    catch (err) { toast("Entfernen fehlgeschlagen: " + err.message); }
+  $$("#policy button", sheet).forEach(b => { b.classList.toggle("on", b.dataset.p === policy); b.onclick = () => { policy = b.dataset.p; $$("#policy button", sheet).forEach(x => x.classList.toggle("on", x === b)); }; });
+  $("#rec", sheet).onchange = ev => { recordings = ev.target.checked; };
+  const currentView = () => {
+    const p = ptz.position;
+    if (!p) return null;
+    if (p.pan != null) return { pan: p.pan, tilt: p.tilt ?? 0, ...(p.zoom != null ? { zoom: p.zoom } : {}), tolerance: 40, label: posText(p).replace("Ausrichtung: ", "") };
+    if (p.preset != null) return { preset: p.preset, tolerance: 40, label: `Position ${Number(p.preset) + 1}` };
+    return null;
   };
-}
-
-/* ============================================================ wizard */
-function wizard() {
-  const w = { step: 0, name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [],
-    s: { capture: "both", record: "events", detect: "auto", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
-  const STEPS = 5;
-  const sheet = openSheet(`<header><h3 id="wz-title"></h3><button class="x" data-close>✕</button></header>
-    <div class="steps">${Array.from({ length: STEPS }, () => "<i></i>").join("")}</div>
-    <div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`);
-  const body = $("#wz-body", sheet), foot = $("#wz-foot", sheet), title = $("#wz-title", sheet);
-
-  function render() {
-    $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= w.step));
-    ({ 0: intro, 1: connect, 2: search, 3: result, 4: settings, 5: done })[w.step]();
+  function drawRects() {
+    $$(".r", canvas).forEach(el => el.remove());
+    zones.forEach((z, zi) => z.rects.forEach((r, ri) => {
+      const el = document.createElement("div");
+      el.className = "r" + (zi === sel ? "" : " other");
+      Object.assign(el.style, { left: r[0] * 100 + "%", top: r[1] * 100 + "%", width: r[2] * 100 + "%", height: r[3] * 100 + "%" });
+      if (zi === sel) {
+        const del = document.createElement("button"); del.textContent = "×"; del.title = "Rechteck löschen";
+        del.onpointerdown = ev => ev.stopPropagation(); del.onclick = () => { z.rects.splice(ri, 1); drawRects(); listZones(); };
+        el.append(del);
+      }
+      canvas.append(el);
+    }));
   }
+  function listZones() {
+    const list = $("#zone-list", sheet);
+    list.innerHTML = zones.map((z, i) => `<div class="zone${i === sel ? " on" : ""}" data-z="${i}">
+      <div style="display:flex;gap:8px;align-items:center"><input class="nm" value="${esc(z.name)}" data-name="${i}" aria-label="Name">
+        <button class="btn s ghost danger" data-del="${i}" title="Zone löschen">${icon("x")}</button></div>
+      <span class="faint small">${z.rects.length} Rechteck(e) · ${z.view ? "nur bei " + esc(z.view.label || "dieser Ausrichtung") : "immer"}</span>
+      ${i === sel ? `<div class="seg"><button data-bind="always" class="${z.view ? "" : "on"}">Immer</button>
+        <button data-bind="here" class="${z.view ? "on" : ""}" ${ptz.supported ? "" : "disabled title='Kamera ist nicht schwenkbar'"}>Nur bei dieser Ausrichtung</button></div>
+        ${z.view && z.view.pan != null ? `<label class="field">Genauigkeit (eng ↔ weit)<input class="range" type="range" min="10" max="300" value="${z.view.tolerance}" data-tol></label>` : ""}` : ""}
+    </div>`).join("") || `<div class="faint small">Noch keine Zone. Lege eine an oder ziehe direkt ein Rechteck über das Bild.</div>`;
+    $$("[data-z]", list).forEach(el => { el.onclick = ev => { if (ev.target.closest("input,button")) return; sel = +el.dataset.z; listZones(); drawRects(); }; });
+    $$("[data-name]", list).forEach(el => { el.oninput = () => { zones[+el.dataset.name].name = el.value; }; });
+    $$("[data-del]", list).forEach(el => { el.onclick = () => { zones.splice(+el.dataset.del, 1); sel = Math.min(sel, zones.length - 1); listZones(); drawRects(); }; });
+    $$("[data-bind]", list).forEach(el => { el.onclick = () => {
+      const z = zones[sel];
+      if (el.dataset.bind === "always") z.view = null;
+      else { const v = currentView(); if (!v) { toast("Ausrichtung unbekannt – fahre die Kamera erst dorthin (Live → Schwenken) und lade das Bild neu"); return; } z.view = v; }
+      listZones();
+    }; });
+    const tol = $("[data-tol]", list); if (tol) tol.oninput = () => { zones[sel].view.tolerance = +tol.value; };
+  }
+  const newZone = () => { zones.push({ name: `Zone ${zones.length + 1}`, rects: [], view: ptz.supported ? currentView() : null }); sel = zones.length - 1; };
+  $("#add-zone", sheet).onclick = () => { newZone(); listZones(); drawRects(); };
+  let start = null, draft = null;
+  const rel = ev => { const r = canvas.getBoundingClientRect(); return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))]; };
+  canvas.onpointerdown = ev => {
+    if (sel < 0) { newZone(); listZones(); }
+    start = rel(ev); try { canvas.setPointerCapture(ev.pointerId); } catch { /* */ }
+    draft = document.createElement("div"); draft.className = "draft"; canvas.append(draft);
+  };
+  canvas.onpointermove = ev => {
+    if (!start) return; const p = rel(ev);
+    Object.assign(draft.style, { left: Math.min(start[0], p[0]) * 100 + "%", top: Math.min(start[1], p[1]) * 100 + "%", width: Math.abs(p[0] - start[0]) * 100 + "%", height: Math.abs(p[1] - start[1]) * 100 + "%" });
+  };
+  canvas.onpointerup = ev => {
+    if (!start) return; const p = rel(ev); draft.remove();
+    const r = [Math.min(start[0], p[0]), Math.min(start[1], p[1]), Math.abs(p[0] - start[0]), Math.abs(p[1] - start[1])].map(v => +v.toFixed(4));
+    start = null;
+    if (r[2] > 0.01 && r[3] > 0.01) { if (zones[sel].rects.length >= 8) toast("Höchstens 8 Rechtecke pro Zone"); else zones[sel].rects.push(r); }
+    drawRects(); listZones();
+  };
+  listZones(); drawRects();
+  $("#mask-save", sheet).onclick = async ev => {
+    const btn = ev.currentTarget;
+    const masks = zones.filter(z => z.rects.length).map(z => ({ ...(z.id ? { id: z.id } : {}), name: z.name || "Zone", rects: z.rects, view: z.view || null }));
+    btn.disabled = true;
+    try {
+      await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: { masks, mask_unknown: policy, mask_recordings: recordings } });
+      sheet.close(); toast(masks.length ? `${masks.length} Privatzone(n) gespeichert – die Kameras starten kurz neu` : "Privatzonen entfernt"); setTimeout(refresh, 3000);
+    } catch (err) { btn.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+  };
+}
+
+/* ================================================================== camera wizard */
+function cameraWizard() {
+  const w = { step: 0, name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [], added: [],
+    s: { capture: "both", record: "events", detect: "auto", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
+  const sheet = openSheet(`<header><h3 id="wz-title"></h3><button class="x" data-close>${icon("x")}</button></header>
+    <div class="steps">${"<i></i>".repeat(5)}</div><div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`);
+  const body = $("#wz-body", sheet), foot = $("#wz-foot", sheet), title = $("#wz-title", sheet);
+  const render = () => { $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= w.step)); [intro, connect, search, result, settings, done][w.step](); };
   function intro() {
     title.textContent = "Kamera hinzufügen";
-    body.innerHTML = `
-      <div class="muted">Wie ist die Kamera eingebunden?</div>
-      <div class="choices">
-        <button class="choice on" data-src="manual"><span class="ic">✨</span><b>Neue Kamera</b><span>Adresse und Login eingeben – Alcedo erkennt den Typ selbst</span></button>
-        <button class="choice" data-src="ha"><span class="ic">🏠</span><b>Schon in Home Assistant</b><span>Reolink-Integration, Generische Kamera, ring-mqtt …</span></button>
-      </div>
-      <div class="note" id="ha-note" hidden>Kameras aus Home Assistant übernimmt die <b>Alcedo-NVR-Integration</b> – ohne Zugangsdaten erneut einzugeben:<br>
-        <b>Einstellungen → Geräte &amp; Dienste → Alcedo NVR → Konfigurieren → Kameras aus Home Assistant übernehmen</b>.
-        Neue Kameras meldet Home Assistant außerdem automatisch unter <i>Entdeckt</i>.</div>`;
-    let src = "manual";
-    $$("[data-src]", body).forEach(b => b.onclick = () => {
-      src = b.dataset.src; $$("[data-src]", body).forEach(x => x.classList.toggle("on", x === b));
-      $("#ha-note", body).hidden = src !== "ha"; $("#next", foot).hidden = src === "ha";
-    });
-    foot.innerHTML = `<button class="btn" data-close>Abbrechen</button><button class="btn primary" id="next">Weiter</button>`;
+    body.innerHTML = `<div class="muted">Wie ist die Kamera eingebunden?</div><div class="choices">
+        <button class="choice on" data-src="new"><span class="ic">✨</span><b>Neue Kamera</b><span>Adresse und Login eingeben – Alcedo erkennt den Typ selbst</span></button>
+        <button class="choice" data-src="ha"><span class="ic">🏠</span><b>Schon in Home Assistant</b><span>Reolink-Integration, Generische Kamera, ring-mqtt …</span></button></div>
+      <div class="note" id="ha-note" hidden>Kameras aus Home Assistant übernimmt die <b>Alcedo-Integration</b>, ohne Zugangsdaten erneut einzugeben:<br>
+        <b>Einstellungen → Geräte &amp; Dienste → Alcedo NVR → Konfigurieren → Kameras aus Home Assistant übernehmen</b>.</div>`;
+    foot.innerHTML = `<button class="btn" data-close>Abbrechen</button><span class="spacer"></span><button class="btn primary" id="next">Weiter</button>`;
+    $$("[data-src]", body).forEach(b => { b.onclick = () => { $$("[data-src]", body).forEach(x => x.classList.toggle("on", x === b)); $("#ha-note", body).hidden = b.dataset.src !== "ha"; $("#next", foot).hidden = b.dataset.src === "ha"; }; });
     $("#next", foot).onclick = () => { w.step = 1; render(); };
   }
   function connect() {
     title.textContent = "Wo ist die Kamera?";
-    body.innerHTML = `
-      ${w.error ? `<div class="note bad">${esc(w.error)}</div>` : ""}
+    body.innerHTML = `${w.error ? `<div class="note bad">${esc(w.error)}</div>` : ""}
       <label class="field">Name<input id="f-name" placeholder="z. B. Einfahrt" value="${esc(w.name)}" autocomplete="off"></label>
       <label class="field">Adresse<input id="f-addr" placeholder="192.168.1.20 oder rtsp://…" value="${esc(w.address)}" autocomplete="off" inputmode="url">
-        <small>IP-Adresse oder Hostname – steht in der App der Kamera oder in der Geräteliste deines Routers. Eine rtsp://-Adresse geht auch.</small></label>
-      <div class="two">
-        <label class="field">Benutzername<input id="f-user" value="${esc(w.username)}" autocomplete="off"></label>
-        <label class="field">Passwort<input id="f-pass" type="password" value="${esc(w.password)}" autocomplete="new-password"></label>
-      </div>
-      <div class="faint" style="font-size:12.5px">🔒 Das Passwort wird nur in dieser App gespeichert und nie angezeigt oder protokolliert.</div>`;
+        <small>IP-Adresse oder Hostname – steht in der App der Kamera oder in der Geräteliste deines Routers.</small></label>
+      <div class="two"><label class="field">Benutzername<input id="f-user" value="${esc(w.username)}" autocomplete="off"></label>
+        <label class="field">Passwort<input id="f-pass" type="password" value="${esc(w.password)}" autocomplete="new-password"></label></div>
+      <div class="faint small">🔒 Das Passwort wird nur in dieser App gespeichert und nie angezeigt oder protokolliert.</div>`;
     foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera suchen</button>`;
     const valid = () => { $("#next", foot).disabled = !($("#f-name", body).value.trim() && $("#f-addr", body).value.trim()); };
-    $$("input", body).forEach(i => i.oninput = valid); valid();
-    $("#f-name", body).focus();
+    $$("input", body).forEach(i => { i.oninput = valid; }); valid(); $("#f-name", body).focus();
     $("#back", foot).onclick = () => { w.step = 0; render(); };
-    $("#next", foot).onclick = () => {
-      w.name = $("#f-name", body).value.trim(); w.address = $("#f-addr", body).value.trim();
-      w.username = $("#f-user", body).value.trim(); w.password = $("#f-pass", body).value;
-      w.error = ""; w.step = 2; render();
-    };
+    $("#next", foot).onclick = () => { w.name = $("#f-name", body).value.trim(); w.address = $("#f-addr", body).value.trim(); w.username = $("#f-user", body).value.trim(); w.password = $("#f-pass", body).value; w.error = ""; w.step = 2; render(); };
     body.onkeydown = ev => { if (ev.key === "Enter" && !$("#next", foot).disabled) $("#next", foot).click(); };
   }
   async function search() {
     title.textContent = "Kamera wird gesucht";
-    body.innerHTML = `<div class="scan"><div class="ring">📡</div><b>Alcedo prüft ${esc(w.address)}</b>
-      <div class="muted" id="scan-hint">Reolink · INSTAR · RTSP – das dauert meist nur ein paar Sekunden.</div></div>`;
+    body.onkeydown = null;
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo prüft ${esc(w.address)}</b><div class="muted" id="hint">Reolink · INSTAR · RTSP – meist nur ein paar Sekunden.</div></div>`;
     foot.innerHTML = "";
-    const slow = setTimeout(() => { const h = $("#scan-hint", body); if (h) h.textContent = "Noch einen Moment – Alcedo probiert gängige Stream-Adressen durch …"; }, 9000);
-    try {
-      w.result = await api("ui/cameras/probe", { method: "POST", body: { address: w.address, username: w.username, password: w.password } });
-    } catch (err) {
-      w.result = { ok: false, reason: err.status === 400 ? "invalid" : "error", message: err.message };
-    } finally { clearTimeout(slow); }
+    const slow = setTimeout(() => { const h = $("#hint", body); if (h) h.textContent = "Noch einen Moment – Alcedo probiert gängige Stream-Adressen durch …"; }, 9000);
+    try { w.result = await api("ui/cameras/probe", { method: "POST", body: { address: w.address, username: w.username, password: w.password } }); }
+    catch (err) { w.result = { ok: false, reason: err.status === 400 ? "invalid" : "error", message: err.message }; }
+    finally { clearTimeout(slow); }
     const r = w.result;
-    if (r.ok) {
-      w.channels = Array.from({ length: r.type === "reolink" ? r.channels : 1 }, (_, i) => i);
-      w.s.record = r.type === "ring" ? "on_demand" : "events";
-      w.step = 3;
-    } else if (r.reason === "not_detected") {
-      w.step = 3;
-    } else {
+    if (r.ok) { w.channels = Array.from({ length: r.type === "reolink" ? r.channels : 1 }, (_, i) => i); w.s.record = r.type === "ring" ? "on_demand" : "events"; w.step = 3; }
+    else if (r.reason === "not_detected") w.step = 3;
+    else {
       w.error = { auth_failed: "Die Kamera hat die Anmeldung abgelehnt. Bitte Benutzername und Passwort prüfen.",
         unreachable: "Unter dieser Adresse antwortet keine Kamera. Ist sie eingeschaltet und im selben Netzwerk?",
-        invalid: "Bitte eine IP-Adresse, einen Hostnamen oder eine rtsp://-Adresse eingeben." }[r.reason]
-        || "Die Suche ist fehlgeschlagen: " + (r.message || "unbekannter Fehler");
+        invalid: "Bitte eine IP-Adresse, einen Hostnamen oder eine rtsp://-Adresse eingeben." }[r.reason] || "Die Suche ist fehlgeschlagen: " + (r.message || "unbekannter Fehler");
       w.step = 1;
     }
     render();
   }
   function result() {
     const r = w.result;
-    if (!r.ok) {   // answered, but no stream found
+    if (!r.ok) {
       title.textContent = "Stream-Adresse benötigt";
-      body.innerHTML = `
-        <div class="note warn">Die Kamera unter <b>${esc(w.address)}</b> antwortet, aber Alcedo hat ihren Videostream nicht automatisch gefunden.</div>
-        <label class="field">RTSP-Adresse<input id="f-rtsp" placeholder="rtsp://${esc(w.address.replace(/^[a-z]+:\/\//, ""))}:554/…" autocomplete="off">
-          <small>Steht in der Anleitung oder App der Kamera (oft unter Netzwerk / RTSP / ONVIF). Login wird automatisch ergänzt.</small></label>
-        <div class="group"><div class="label">Typische Adressen</div><div class="pills">
-          ${["/stream1", "/Streaming/Channels/101", "/cam/realmonitor?channel=1&subtype=0", "/live"].map(p => `<button type="button" data-path="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>`;
-      $$("[data-path]", body).forEach(b => b.onclick = () => {
-        const host = w.address.replace(/^[a-z]+:\/\//i, "").split("/")[0];
-        $("#f-rtsp", body).value = `rtsp://${host.includes(":") ? host : host + ":554"}${b.dataset.path}`;
-      });
+      body.innerHTML = `<div class="note warn">Die Kamera unter <b>${esc(w.address)}</b> antwortet, aber Alcedo hat ihren Videostream nicht automatisch gefunden.</div>
+        <label class="field">RTSP-Adresse<input id="f-rtsp" placeholder="rtsp://…" autocomplete="off"><small>Steht in der Anleitung oder App der Kamera (oft unter Netzwerk / RTSP / ONVIF). Login wird ergänzt.</small></label>
+        <div class="group"><div class="label">Typische Adressen</div><div class="pills">${["/stream1", "/Streaming/Channels/101", "/cam/realmonitor?channel=1&subtype=0", "/live"].map(p => `<button type="button" data-path="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>`;
+      $$("[data-path]", body).forEach(b => { b.onclick = () => { const host = w.address.replace(/^[a-z]+:\/\//i, "").split("/")[0]; $("#f-rtsp", body).value = `rtsp://${host.includes(":") ? host : host + ":554"}${b.dataset.path}`; }; });
       foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Erneut prüfen</button>`;
       $("#back", foot).onclick = () => { w.step = 1; render(); };
-      $("#next", foot).onclick = () => {
-        const url = $("#f-rtsp", body).value.trim();
-        if (!/^rtsps?:\/\//i.test(url)) { toast("Die Adresse muss mit rtsp:// beginnen"); return; }
-        w.address = url; w.step = 2; render();
-      };
+      $("#next", foot).onclick = () => { const url = $("#f-rtsp", body).value.trim(); if (!/^rtsps?:\/\//i.test(url)) { toast("Die Adresse muss mit rtsp:// beginnen"); return; } w.address = url; w.step = 2; render(); };
       return;
     }
     title.textContent = "Kamera gefunden";
-    const kind = TYPE[r.type] || r.type, model = r.model && r.model !== kind ? r.model : "";
-    const multi = r.type === "reolink" && r.channels > 1;
-    body.innerHTML = `
-      <div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">${esc(kind)} ${esc(model)}</b>
+    const kind = TYPE[r.type] || r.type, model = r.model && r.model !== kind ? r.model : "", multi = r.type === "reolink" && r.channels > 1;
+    body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">${esc(kind)} ${esc(model)}</b>
         <div class="muted">${esc(w.address.replace(/\/\/[^@/]*@/, "//"))}${multi ? ` · Rekorder mit ${r.channels} Kanälen` : ""}</div></div></div>
-      ${r.warning === "rtsp_unavailable" ? `<div class="note warn">⚠️ Die Kamera antwortet, liefert aber noch kein Video. Bitte in der Kamera bzw. Reolink-App unter
-        <b>Netzwerk → Server-Einstellungen</b> RTSP aktivieren. Hinzufügen kannst du sie trotzdem schon.</div>` : ""}
+      ${r.warning === "rtsp_unavailable" ? `<div class="note warn">Die Kamera antwortet, liefert aber noch kein Video. Bitte in der Kamera bzw. Reolink-App unter <b>Netzwerk → Server-Einstellungen</b> RTSP aktivieren. Hinzufügen geht trotzdem schon.</div>` : ""}
       <label class="field">Name<input id="f-name" value="${esc(w.name)}"></label>
-      ${multi ? `<div class="group"><div class="label">Welche Kanäle? Jeder wird eine eigene Kamera.</div><div class="pills" id="chs">
-        ${Array.from({ length: r.channels }, (_, i) => `<button type="button" class="${w.channels.includes(i) ? "on" : ""}" data-ch="${i}">Kanal ${i + 1}</button>`).join("")}</div></div>` : ""}`;
-    $$("[data-ch]", body).forEach(b => b.onclick = () => { b.classList.toggle("on"); w.channels = $$("[data-ch].on", body).map(x => +x.dataset.ch); });
+      ${multi ? `<div class="group"><div class="label">Welche Kanäle? Jeder wird eine eigene Kamera.</div><div class="pills">${Array.from({ length: r.channels }, (_, i) => `<button type="button" class="${w.channels.includes(i) ? "on" : ""}" data-ch="${i}">Kanal ${i + 1}</button>`).join("")}</div></div>` : ""}`;
+    $$("[data-ch]", body).forEach(b => { b.onclick = () => { b.classList.toggle("on"); w.channels = $$("[data-ch].on", body).map(x => +x.dataset.ch); }; });
     foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Weiter</button>`;
     $("#back", foot).onclick = () => { w.step = 1; render(); };
-    $("#next", foot).onclick = () => {
-      w.name = $("#f-name", body).value.trim() || w.name;
-      if (multi && !w.channels.length) { toast("Bitte mindestens einen Kanal wählen"); return; }
-      w.step = 4; render();
-    };
+    $("#next", foot).onclick = () => { w.name = $("#f-name", body).value.trim() || w.name; if (multi && !w.channels.length) { toast("Bitte mindestens einen Kanal wählen"); return; } w.step = 4; render(); };
   }
   function settings() {
     title.textContent = "Wie soll Alcedo arbeiten?";
-    body.innerHTML = settingsHtml(w.s);
-    bindSettings(body, w.s);
+    body.innerHTML = settingsHtml(w.s); bindSettings(body, w.s);
     foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera hinzufügen</button>`;
     $("#back", foot).onclick = () => { w.step = 3; render(); };
     $("#next", foot).onclick = async ev => {
-      ev.target.disabled = true;
-      const base = { ...w.result.camera, ...settingsPayload(w.s) };
-      const multi = w.result.type === "reolink" && w.result.channels > 1;
+      const btn = ev.currentTarget; btn.disabled = true;
+      const base = { ...w.result.camera, ...settingsPayload(w.s) }, multi = w.result.type === "reolink" && w.result.channels > 1;
       const cams = (multi ? w.channels : [0]).map(ch => {
         const cam = { ...base, name: multi && w.channels.length > 1 ? `${w.name} Kanal ${ch + 1}` : w.name };
-        if (cam.type === "reolink") {
-          cam.channel = ch;
-          for (const key of ["rtsp_main", "rtsp_sub"]) if (cam[key]) cam[key] = cam[key].replace(/(Preview_)(\d{2})(_)/i, (_, a, __, c) => `${a}${String(ch + 1).padStart(2, "0")}${c}`);
-        }
+        if (cam.type === "reolink") { cam.channel = ch; for (const k of ["rtsp_main", "rtsp_sub"]) if (cam[k]) cam[k] = cam[k].replace(/(Preview_)(\d{2})(_)/i, (_, a, __, c) => `${a}${String(ch + 1).padStart(2, "0")}${c}`); }
         return cam;
       });
-      try {
-        const res = await api("ui/cameras", { method: "POST", body: { cameras: cams } });
-        w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500);
-      } catch (err) { ev.target.disabled = false; toast("Hinzufügen fehlgeschlagen: " + err.message); }
+      try { const res = await api("ui/cameras", { method: "POST", body: { cameras: cams } }); w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500); }
+      catch (err) { btn.disabled = false; toast("Hinzufügen fehlgeschlagen: " + err.message); }
     };
   }
   function done() {
-    title.textContent = "Fertig";
-    $$(".steps i", sheet).forEach(el => el.classList.add("on"));
-    body.innerHTML = `<div class="scan"><div class="ring" style="background:radial-gradient(circle,rgba(48,209,88,.3),transparent 65%)">✅</div>
-      <b>${esc(w.added.join(", ") || w.name)} ${w.added.length > 1 ? "werden" : "wird"} jetzt aufgenommen</b>
+    title.textContent = "Fertig"; $$(".steps i", sheet).forEach(el => el.classList.add("on"));
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${esc(w.added.join(", ") || w.name)} ${w.added.length > 1 ? "werden" : "wird"} jetzt aufgenommen</b>
       <div class="muted">Die Kameras starten in wenigen Sekunden. In Home Assistant erscheinen die neuen Entitäten automatisch.</div></div>`;
     foot.innerHTML = `<button class="btn" id="again">Weitere Kamera</button><span class="spacer"></span><button class="btn primary" data-close>Fertig</button>`;
-    $("#again", foot).onclick = () => { sheet.close(); wizard(); };
+    $("#again", foot).onclick = () => { sheet.close(); cameraWizard(); };
   }
   render();
 }
 
-/* ============================================================ refresh loop */
+/* ================================================================== AI guide (Ollama) */
+const RULE_PRESETS = [
+  { t: "Personen & fremde Fahrzeuge", p: "Alarm nur für Personen oder unbekannte Fahrzeuge auf dem Grundstück. Ignoriere Tiere, Schatten, Regen, Insekten, Scheinwerfer und Bäume im Wind." },
+  { t: "Nur Personen", p: "Alarm nur, wenn eine Person zu sehen ist. Ignoriere Fahrzeuge, Tiere, Schatten, Regen, Insekten und Bewegungen von Pflanzen." },
+  { t: "Alles außer Tieren", p: "Alarm bei Personen und Fahrzeugen. Ignoriere Tiere (Katzen, Vögel, Igel), Schatten, Regen, Insekten und Bäume im Wind." },
+  { t: "Haustür & Pakete", p: "Alarm, wenn eine Person an der Haustür steht oder ein Paket abgelegt bzw. weggenommen wird. Ignoriere Passanten auf dem Gehweg, Tiere und Schatten." },
+];
+async function aiGuide() {
+  let cfg;
+  try { cfg = await api("ui/ai"); } catch (err) { toast("KI-Einstellungen nicht erreichbar: " + err.message); return; }
+  const a = { url: cfg.url, provider: cfg.provider || "ollama", server: null, servers: [], model: cfg.model, prompt: cfg.prompt || RULE_PRESETS[0].p,
+    language: cfg.language || "de", strict: cfg.min_confidence || 0.6, enabled: true, recommended: cfg.recommended || [] };
+  let polling = null;
+  const sheet = openSheet(`<header><h3>${icon("spark")} KI-Prüfung einrichten</h3><button class="x" data-close>${icon("x")}</button></header>
+    <div class="steps">${"<i></i>".repeat(6)}</div><div class="content" id="ai-body"></div><footer id="ai-foot"></footer>`, false, () => clearInterval(polling));
+  const body = $("#ai-body", sheet), foot = $("#ai-foot", sheet);
+  const go = n => { clearInterval(polling); $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= n)); [intro, findServer, pickModel, rules, test, save][n](); };
+  const nav = (back, nextText, nextFn, disabled = false) => {
+    foot.innerHTML = `${back !== null ? `<button class="btn" id="back">Zurück</button>` : `<button class="btn" data-close>Abbrechen</button>`}<span class="spacer"></span>${nextText ? `<button class="btn primary" id="next" ${disabled ? "disabled" : ""}>${nextText}</button>` : ""}`;
+    if (back !== null) $("#back", foot).onclick = () => go(back);
+    if (nextText) $("#next", foot).onclick = nextFn;
+  };
+  const useServer = s => { a.server = s; a.url = s.url; a.provider = s.provider; };
+  function intro() {
+    body.innerHTML = `<div class="found glass"><div class="big" style="background:rgba(40,190,230,.16);color:var(--teal)">${icon("spark")}</div>
+        <div><b style="font-size:16px">Ein Sprachmodell schaut sich jeden Alarm an</b><div class="muted small">Es sieht die Bilder, entscheidet nach deinen Regeln (z. B. „Katzen ignorieren“) und beschreibt in einem Satz, was passiert ist. Alles läuft lokal – kein Bild verlässt dein Netzwerk.</div></div></div>
+      <div class="muted">Läuft Ollama bei dir schon?</div>
+      <div class="choices"><button class="choice on" data-has="yes"><span class="ic">✅</span><b>Ja, Ollama läuft</b><span>Alcedo sucht den Server selbst</span></button>
+        <button class="choice" data-has="no"><span class="ic">🧭</span><b>Nein, noch nicht</b><span>Kurze Anleitung zur Installation</span></button></div>
+      <div id="install" hidden class="group">
+        <div class="glass list"><div class="row"><div class="ico blue">1</div><div class="grow"><b>In Home Assistant (am einfachsten)</b>
+          <span class="muted small">Einstellungen → Apps → App-Store → nach „Ollama“ suchen → installieren und starten. Für einen Mini-PC mit 8 GB RAM reicht das.</span></div></div>
+          <div class="row"><div class="ico brown">2</div><div class="grow"><b>Auf einem PC im Netzwerk (schneller mit Grafikkarte)</b>
+            <span class="muted small">Ollama von ollama.com installieren. Damit Home Assistant den PC erreicht, diese Umgebungsvariable setzen und Ollama neu starten:</span>
+            <div class="copy"><code>OLLAMA_HOST=0.0.0.0</code><button class="btn s" data-copy="OLLAMA_HOST=0.0.0.0">Kopieren</button></div>
+            <span class="faint small">Windows: Systemsteuerung → Umgebungsvariablen. Firewall: Port 11434 im Heimnetz erlauben.</span></div></div></div>
+        <div class="note small">Fertig installiert? Dann auf <b>Weiter</b> – das Modell lädt Alcedo im übernächsten Schritt für dich herunter.</div></div>`;
+    $$("[data-has]", body).forEach(b => { b.onclick = () => { $$("[data-has]", body).forEach(x => x.classList.toggle("on", x === b)); $("#install", body).hidden = b.dataset.has !== "no"; }; });
+    $$("[data-copy]", body).forEach(b => { b.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Kopiert"), () => {}); }; });
+    nav(null, "Weiter", () => go(1));
+  }
+  async function findServer() {
+    body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo sucht deinen KI-Server …</b><div class="muted small">Home-Assistant-Apps, der Home-Assistant-Rechner und die zuletzt genutzte Adresse</div></div>`;
+    nav(0, null);
+    try { a.servers = await api("ui/ai/discover", { method: "POST", body: { url: a.url } }); } catch { a.servers = []; }
+    if (!a.server && a.servers.length) useServer(a.servers.find(s => s.url === a.url) || a.servers[0]);
+    renderServers();
+  }
+  function renderServers(error = "") {
+    body.innerHTML = `${a.servers.length ? `<div class="muted small" style="font-weight:650">Gefunden</div><div class="models">${a.servers.map((s, i) => `
+        <div class="model${a.server && a.server.url === s.url ? " on" : ""}" data-srv="${i}" style="cursor:pointer"><div class="ico">${icon("spark")}</div>
+          <div class="grow"><b>${s.provider === "ollama" ? "Ollama" : "OpenAI-kompatibel"} ${esc(s.version)}</b><span class="muted small">${esc(s.url)} · ${s.models.filter(m => m.vision).length} Bild-Modell(e) installiert</span></div>
+          ${a.server && a.server.url === s.url ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>`
+      : `<div class="note warn">Kein KI-Server gefunden. Läuft Ollama? Bei einem PC: ist <code>OLLAMA_HOST=0.0.0.0</code> gesetzt und Port 11434 in der Firewall offen?</div>`}
+      ${error ? `<div class="note bad">${esc(error)}</div>` : ""}
+      <div class="muted small" style="font-weight:650">Oder Adresse selbst eingeben</div>
+      <div style="display:flex;gap:8px;align-items:center"><label class="field" style="flex:1"><input id="srv-url" placeholder="z. B. 192.168.1.50 oder http://ollama:11434"></label>
+        <button class="btn" id="srv-check">Prüfen</button></div>`;
+    $$("[data-srv]", body).forEach(el => { el.onclick = () => { useServer(a.servers[+el.dataset.srv]); renderServers(); }; });
+    $("#srv-check", body).onclick = async () => {
+      const url = $("#srv-url", body).value.trim(); if (!url) return;
+      $("#srv-check", body).disabled = true;
+      try {
+        const s = await api("ui/ai/check", { method: "POST", body: { url } });
+        if (s.ok) { a.servers = [s, ...a.servers.filter(x => x.url !== s.url)]; useServer(s); renderServers(); }
+        else renderServers(`Unter ${s.url} antwortet kein KI-Server.`);
+      } catch (err) { renderServers(err.message); }
+    };
+    nav(0, "Weiter", () => go(2), !a.server);
+  }
+  function pickModel() {
+    const s = a.server, vision = s.models.filter(m => m.vision), other = s.models.filter(m => !m.vision);
+    if (!vision.find(m => m.name === a.model)) a.model = vision[0] ? vision[0].name : "";
+    const installed = new Set(s.models.map(m => m.name));
+    const todo = a.recommended.filter(r => !installed.has(r.name));
+    body.innerHTML = `<div class="muted">Das Modell muss <b>Bilder verstehen</b> können. ${vision.length ? "Wähle ein installiertes Modell oder lade ein empfohlenes herunter." : "Auf dem Server ist noch keines – lade ein empfohlenes herunter:"}</div>
+      ${vision.length ? `<div class="models">${vision.map(m => `<div class="model${a.model === m.name ? " on" : ""}" data-m="${esc(m.name)}" style="cursor:pointer">
+          <div class="grow"><b>${esc(m.name)}</b><span class="muted small">installiert${m.size_gb ? ` · ${m.size_gb} GB` : ""} · versteht Bilder</span></div>${a.model === m.name ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>` : ""}
+      ${s.provider === "ollama" && todo.length ? `<div class="muted small" style="font-weight:650">Empfohlen zum Herunterladen</div><div class="models">${todo.map(r => `
+        <div class="model"><div class="grow"><b>${esc(r.name)}</b><span class="muted small">${esc(r.note)} · ${r.size_gb} GB · ab ${r.ram_gb} GB RAM · ${esc(r.speed)}</span>
+          <div class="bar-p" data-bar="${esc(r.name)}" hidden><i></i></div><span class="faint small" data-st="${esc(r.name)}"></span></div>
+          <button class="btn s" data-pull="${esc(r.name)}">Laden</button></div>`).join("")}</div>` : ""}
+      ${other.length ? `<div class="faint small">Nicht geeignet (verstehen keine Bilder): ${other.map(m => esc(m.name)).join(", ")}</div>` : ""}`;
+    $$("[data-m]", body).forEach(el => { el.onclick = () => { a.model = el.dataset.m; pickModel(); }; });
+    $$("[data-pull]", body).forEach(b => { b.onclick = async () => {
+      const name = b.dataset.pull, bar = $$("[data-bar]", body).find(x => x.dataset.bar === name), st = $$("[data-st]", body).find(x => x.dataset.st === name);
+      b.disabled = true; b.textContent = "Lädt …"; bar.hidden = false;
+      try { await api("ui/ai/pull", { method: "POST", body: { url: a.url, model: name } }); } catch (err) { toast(err.message); b.disabled = false; b.textContent = "Laden"; return; }
+      clearInterval(polling);
+      polling = setInterval(async () => {
+        const job = await api(`ui/ai/pull?url=${enc(a.url)}&model=${enc(name)}`).catch(() => null); if (!job) return;
+        const p = job.total ? Math.round(job.completed / job.total * 100) : 0;
+        $("i", bar).style.width = p + "%";
+        st.textContent = job.state === "running" ? `${job.status}${job.total ? ` · ${p} % von ${(job.total / 1e9).toFixed(1)} GB` : ""}` : "";
+        if (job.state === "done") {
+          clearInterval(polling); toast(`${name} ist bereit`);
+          try { useServer(await api("ui/ai/check", { method: "POST", body: { url: a.url } })); } catch { /* keep */ }
+          a.model = name; pickModel();
+        }
+        if (job.state === "error") { clearInterval(polling); st.textContent = "Fehler: " + job.error; b.disabled = false; b.textContent = "Erneut"; }
+      }, 1500);
+    }; });
+    nav(1, "Weiter", () => go(3), !a.model);
+  }
+  function rules() {
+    const levels = [{ v: 0.4, t: "Locker", d: "lieber ein Alarm zu viel" }, { v: 0.6, t: "Ausgewogen", d: "empfohlen" }, { v: 0.8, t: "Streng", d: "nur wenn sehr sicher" }];
+    body.innerHTML = `<div class="group"><div class="label">Wann ist es ein Alarm?</div><div class="pills">${RULE_PRESETS.map((r, i) => `<button data-rp="${i}" class="${a.prompt === r.p ? "on" : ""}">${esc(r.t)}</button>`).join("")}</div>
+        <label class="field"><textarea id="rules">${esc(a.prompt)}</textarea><small>In normalen Worten – das Modell hält sich daran.</small></label></div>
+      <div class="group"><div class="label">Wie sicher muss die KI sein?</div><div class="choices">${levels.map(l => `<button class="choice${Math.abs(a.strict - l.v) < 0.05 ? " on" : ""}" data-lv="${l.v}"><b>${l.t}</b><span>${l.d}</span></button>`).join("")}</div></div>
+      <div class="group"><div class="label">Sprache der Beschreibung</div><div class="seg" id="lang"><button data-l="de">Deutsch</button><button data-l="en">English</button></div></div>`;
+    $$("[data-rp]", body).forEach(b => { b.onclick = () => { a.prompt = RULE_PRESETS[+b.dataset.rp].p; $("#rules", body).value = a.prompt; $$("[data-rp]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+    $("#rules", body).oninput = ev => { a.prompt = ev.target.value; };
+    $$("[data-lv]", body).forEach(b => { b.onclick = () => { a.strict = +b.dataset.lv; $$("[data-lv]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+    $$("#lang button", body).forEach(b => { b.classList.toggle("on", b.dataset.l === a.language); b.onclick = () => { a.language = b.dataset.l; $$("#lang button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+    nav(2, "Weiter", () => go(4));
+  }
+  function test() {
+    const cams = (INFO?.cameras || []).filter(c => c.live);
+    let camId = cams[0] ? cams[0].id : null;
+    body.innerHTML = `<div class="muted">Probiere es mit einem aktuellen Bild aus. Das erste Mal dauert länger – das Modell wird dabei in den Speicher geladen.</div>
+      ${cams.length ? `<div class="pills">${cams.map((c, i) => `<button data-c="${esc(c.id)}" class="${i ? "" : "on"}">${esc(c.name)}</button>`).join("")}</div>
+      <div class="two" style="align-items:start"><img class="viewer" id="timg" src="${snapUrl(cams[0])}" alt="">
+        <div class="group" id="tres"><button class="btn primary" id="trun">${icon("spark")} Jetzt testen</button></div></div>`
+      : `<div class="note">Noch keine Kamera – den Test kannst du später nachholen.</div>`}`;
+    $$("[data-c]", body).forEach(b => { b.onclick = () => { camId = b.dataset.c; $$("[data-c]", body).forEach(x => x.classList.toggle("on", x === b)); $("#timg", body).src = snapUrl({ id: camId }); }; });
+    const run = $("#trun", body);
+    if (run) run.onclick = async () => {
+      run.disabled = true;
+      const res = $("#tres", body);
+      $$(".note", res).forEach(n => n.remove());
+      res.insertAdjacentHTML("beforeend", `<div class="scan" id="tspin" style="padding:8px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div><span class="muted small">Die KI schaut sich das Bild an …</span></div>`);
+      try {
+        const v = await api("ui/ai/test", { method: "POST", body: { url: a.url, provider: a.provider, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict, camera: camId } });
+        $("#tspin", body)?.remove();
+        res.insertAdjacentHTML("beforeend", v.error ? `<div class="note bad">Die KI hat nicht geantwortet: ${esc(v.error)}<br><span class="small">Läuft das Modell? Ist genug Arbeitsspeicher frei?</span></div>`
+          : `<div class="note ${v.confirmed ? "warn" : "ok"}"><b>${v.confirmed ? "Das wäre ein Alarm" : "Kein Alarm"}</b><div style="margin-top:4px">${esc(v.description)}</div>
+             <div class="faint small" style="margin-top:6px">Sicherheit ${Math.round(v.confidence * 100)} % · ${v.seconds} s · ${esc(v.model)}</div></div>`);
+      } catch (err) { $("#tspin", body)?.remove(); res.insertAdjacentHTML("beforeend", `<div class="note bad">${esc(err.message)}</div>`); }
+      run.disabled = false; run.innerHTML = `${icon("spark")} Noch einmal`;
+    };
+    nav(3, "Weiter", () => go(5));
+  }
+  function save() {
+    body.innerHTML = `<div class="glass list">
+        <div class="row"><div class="grow"><b>Server</b><span class="muted small">${esc(a.url)}</span></div></div>
+        <div class="row"><div class="grow"><b>Modell</b><span class="muted small">${esc(a.model)}</span></div></div>
+        <div class="row"><div class="grow"><b>Regeln</b><span class="muted small">${esc(a.prompt)}</span></div></div>
+        <div class="row"><div class="grow"><b>KI-Prüfung aktiv</b><span class="muted small">Jeder Alarm wird geprüft. Fällt die KI aus, bleibt der Alarm sicherheitshalber bestehen.</span></div>
+          <label class="switch"><input type="checkbox" id="en" checked><span></span></label></div></div>`;
+    $("#en", body).onchange = ev => { a.enabled = ev.target.checked; };
+    nav(4, "Speichern", async ev => {
+      const btn = ev.currentTarget; btn.disabled = true;
+      try {
+        await api("ui/ai/save", { method: "POST", body: { enabled: a.enabled, provider: a.provider, url: a.url, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict } });
+        body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${a.enabled ? "Die KI prüft ab jetzt jeden Alarm" : "Gespeichert"}</b><div class="muted">Die Kameras starten dafür kurz neu.</div></div>`;
+        foot.innerHTML = `<span class="spacer"></span><button class="btn primary" data-close>Fertig</button>`;
+        setTimeout(refresh, 3000);
+      } catch (err) { btn.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+    });
+  }
+  go(cfg.url && cfg.model ? 1 : 0);
+}
+
+/* ================================================================== refresh */
 async function refresh() {
   try {
     await loadInfo();
-    if (VIEW === "home") { await loadEvents(12); renderHome(); }
+    if (VIEW === "live") { await loadEvents(12); renderLive(); }
     else if (VIEW === "events") { await loadEvents(100); renderEvents(); }
-    else if (VIEW === "cameras") renderCameras();
+    else if (VIEW === "settings") renderSettings();
     else if (VIEW === "timeline") await renderTimeline();
   } catch (err) { console.warn("refresh failed", err); }
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { stopTiles(); return; }
+  // resume live pictures that were paused while the tab was hidden
+  $$("#layer img[data-live], .wall img[data-live]").forEach(img => { if (img.dataset.live && !img.getAttribute("src")) img.src = img.dataset.live; });
+  $("#live-grid").dataset.sig = "";
+  if (!$("#layer").children.length) refresh();
+});
 refresh();
-setInterval(() => { if (!$("#layer").children.length) refresh(); }, 15000);
+setInterval(() => { if (!$("#layer").children.length && !document.hidden && !$(".wall")) refresh(); }, 15000);
 </script>
 </body>
 </html>
