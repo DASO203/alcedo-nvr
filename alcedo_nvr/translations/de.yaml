@@ -2,8 +2,10 @@ configuration:
   cameras:
     name: Kameras
     description: >-
-      Liste der Kameras. Felder: name, type (reolink/instar/generic), host, username, password,
-      optional: channel (Reolink-NVR), use_https, rtsp_main, rtsp_sub, snapshot_url,
+      Am einfachsten: Kameras in der Alcedo-Oberfläche hinzufügen ("Add camera") - Kameras, die
+      Home Assistant schon kennt, stehen dort direkt zur Auswahl. Hier geht jede Kamera mit Name
+      plus Host und Login oder einer rtsp_main-Adresse. Der Kameratyp wird automatisch erkannt.
+      Optional: channel (Reolink-NVR), use_https, rtsp_main, rtsp_sub, snapshot_url,
       record (events/continuous/off), capture (video/images/both - was ein Alarm speichert),
       detect (camera/motion/both/off),
       objects (person, vehicle, animal, motion), motion_sensitivity (1-100), enabled.

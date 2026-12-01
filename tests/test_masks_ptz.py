@@ -102,7 +102,7 @@ def test_validate_llm():
 
 def test_settings_roundtrip_and_parse(tmp_path):
     store = Settings(tmp_path / "settings.json")
-    assert store.load() == {"llm": {}, "cameras": {}}
+    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}}
     store.update_llm({"enabled": True, "url": "http://ai:11434", "model": "gemma3:4b"})
     store.update_camera(
         "einfahrt",
@@ -347,3 +347,49 @@ def test_offers_from_home_assistant(tmp_path):
             await client.close()
 
     asyncio.run(run())
+
+
+def test_camera_type_is_optional(tmp_path):
+    from alcedo.config import infer_camera
+
+    # RTSP address: type, host and login follow from the URL
+    cam = infer_camera(
+        {"name": "Tor", "rtsp_main": "rtsp://admin:p%40ss@10.0.0.5:554/h264Preview_01_main"}
+    )
+    assert (cam["type"], cam["host"], cam["username"], cam["password"]) == (
+        "reolink",
+        "10.0.0.5",
+        "admin",
+        "p@ss",
+    )
+    assert infer_camera({"name": "I", "rtsp_main": "rtsp://u:p@10.0.0.6/11"})["type"] == "instar"
+    assert infer_camera({"name": "R", "rtsp_main": "rtsp://ring:8554/abc_live"})["type"] == "ring"
+    assert infer_camera({"name": "G", "rtsp_main": "rtsp://h/stream1"})["type"] == "generic"
+    assert (
+        infer_camera({"name": "X", "type": "instar", "host": "h"})["type"] == "instar"
+    )  # explicit wins
+    # host only: what the app recognised at start (same host) is used
+    detected = {"Hof": {"type": "reolink", "host": "10.0.0.9", "use_https": False}}
+    assert infer_camera({"name": "Hof", "host": "10.0.0.9"}, detected)["type"] == "reolink"
+    assert (
+        infer_camera({"name": "Hof", "host": "10.0.0.10"}, detected)["type"] == "generic"
+    )  # host changed
+    # end to end: options without type + stored detection
+    store = Settings(tmp_path / "settings.json")
+    store.set_detected(
+        "Hof",
+        {
+            "type": "reolink",
+            "host": "10.0.0.9",
+            "use_https": False,
+            "rtsp_main": "rtsp://x/Preview_01_main",
+        },
+    )
+    cfg = parse_options(
+        {"cameras": [{"name": "Hof", "host": "10.0.0.9", "username": "admin"}]}, [], store.load()
+    )
+    cam = cfg.cameras[0]
+    assert cam.type == "reolink" and cam.use_https is False and cam.detect == "camera"
+    assert cam.rtsp_main == "rtsp://x/Preview_01_main"
+    with pytest.raises(ValueError):
+        store.set_detected("Hof", {"type": "nest"})

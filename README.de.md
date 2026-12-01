@@ -68,19 +68,16 @@ Alternativ trägst du Kameras direkt in der App-Konfiguration ein:
 
 ```yaml
 - name: Einfahrt
-  type: reolink
   host: 192.168.1.20
   username: admin
   password: geheim
   objects: person, vehicle
 - name: Garten
-  type: instar
   host: 192.168.1.21
   username: admin
   password: geheim
   detect: both
 - name: Haustür Ring
-  type: ring
   rtsp_main: rtsp://03cabcc9-ring-mqtt:8554/0123456789ab_live
 ```
 

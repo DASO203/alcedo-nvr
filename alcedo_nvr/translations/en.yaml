@@ -2,8 +2,10 @@ configuration:
   cameras:
     name: Cameras
     description: >-
-      List of cameras. Fields: name, type (reolink/instar/generic), host, username, password,
-      optional: channel (Reolink NVR), use_https, rtsp_main, rtsp_sub, snapshot_url,
+      Easiest: add cameras in the Alcedo web UI ("Add camera") - cameras that Home Assistant
+      already knows are listed there. Here you can also add any camera with name plus host and
+      login, or an rtsp_main address. The camera type is recognised automatically.
+      Optional: channel (Reolink NVR), use_https, rtsp_main, rtsp_sub, snapshot_url,
       record (events/continuous/off), capture (video/images/both - what an alarm keeps),
       detect (camera/motion/both/off),
       objects (person, vehicle, animal, motion), motion_sensitivity (1-100), enabled.

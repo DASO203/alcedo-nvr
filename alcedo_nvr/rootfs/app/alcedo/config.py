@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from .masks import Mask
 
@@ -186,6 +186,48 @@ class AppConfig:
 
 
 CAPTURE_MODES = ("video", "images", "both")
+CAMERA_TYPES = ("reolink", "instar", "ring", "generic")
+_REOLINK_RTSP = re.compile(r"(?i)/(h264|h265)?Preview_\d{2}_(main|sub|ext)$")
+
+
+def infer_camera(raw: dict[str, Any], detected: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Fill in the camera type (and login / host) when the options do not name it.
+
+    1. ``detected`` - what the app recognised at start (Reolink / INSTAR API,
+       RTSP paths), stored in /data/settings.json per camera name and host.
+    2. An RTSP address: the type follows from the path (Reolink, INSTAR, Ring).
+    3. Anything else is a generic RTSP camera.
+    """
+    cam = dict(raw)
+    if cam.get("type") in CAMERA_TYPES:
+        return cam
+    found = (detected or {}).get(str(cam.get("name") or ""))
+    if found and found.get("host", "") == (cam.get("host") or "").strip():
+        for key, value in found.items():
+            if key != "host" and not cam.get(key):
+                cam[key] = value
+        cam["type"] = found.get("type", "generic")
+        return cam
+    url = str(cam.get("rtsp_main") or "")
+    cam["type"] = "generic"
+    if url:
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return cam
+        if _REOLINK_RTSP.search(parts.path):
+            cam["type"] = "reolink"
+        elif parts.path in ("/11", "/12", "/13"):
+            cam["type"] = "instar"
+        elif port == 8554 and parts.path.endswith("_live"):
+            cam["type"] = "ring"
+        if cam["type"] in ("reolink", "instar"):
+            cam.setdefault("host", parts.hostname or "")
+            cam["host"] = cam["host"] or parts.hostname or ""
+            cam["username"] = cam.get("username") or unquote(parts.username or "")
+            cam["password"] = cam.get("password") or unquote(parts.password or "")
+    return cam
 
 
 def parse_objects(value: str | None) -> tuple[str, ...]:
@@ -223,7 +265,10 @@ def parse_options(
     used: set[str] = set()
     raws = [(raw, "config") for raw in data.get("cameras", [])]
     raws += [(raw, "ha") for raw in managed or []]
+    detected = settings.get("detected") or {}
     for raw, source in raws:
+        if source == "config":
+            raw = infer_camera(raw, detected)
         cam_id = slugify(raw["name"])
         base, n = cam_id, 2
         while cam_id in used:

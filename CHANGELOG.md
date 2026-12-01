@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 - 2026-12-01
+
+- **Camera type no longer needed in the app options**: name plus host and login, or an RTSP address, is enough. Alcedo recognises Reolink, INSTAR, Ring and other RTSP cameras by itself (from the RTSP address, or by asking the camera once at start - the result is kept in `/data/settings.json`). `type` stays optional for the rare case the recognition guesses wrong.
+- "Add camera" says when the Alcedo NVR integration is too old to list the Home Assistant cameras.
+
 ## 0.7.1 - 2026-12-01
 
 - "Add camera" no longer points to Home Assistant menus: while the connection to Home Assistant is being established, the guide waits and shows the cameras as soon as they arrive.

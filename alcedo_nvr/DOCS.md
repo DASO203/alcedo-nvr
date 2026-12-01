@@ -40,27 +40,25 @@ You can mix all ways: cameras in the options below, cameras taken over from Home
 
 ## Camera configuration
 
+The easiest way is the web UI: **Add camera** lists the cameras Home Assistant already knows, and any other camera only needs an address and its login. Cameras can also be listed here – **the camera type is optional**: Alcedo recognises Reolink, INSTAR, Ring (ring-mqtt) and other RTSP cameras by itself (from the RTSP address, or by asking the camera once at start).
+
 ```yaml
 cameras:
   - name: Einfahrt
-    type: reolink
     host: 192.168.1.20
     username: admin
     password: "!secret-in-the-ui"
     objects: person, vehicle          # what triggers an alarm
     record: events
   - name: Garten
-    type: instar
     host: 192.168.1.21
     username: admin
     password: "..."
     detect: both                      # camera alarm server + own motion detection
     objects: person, motion
   - name: Haustür Ring
-    type: ring
     rtsp_main: rtsp://03cabcc9-ring-mqtt:8554/0123456789ab_live
   - name: Carport
-    type: generic
     rtsp_main: rtsp://user:pass@192.168.1.30:554/stream1
     rtsp_sub: rtsp://user:pass@192.168.1.30:554/stream2
     motion_sensitivity: 60
@@ -68,7 +66,7 @@ cameras:
 
 | Field | Default | Notes |
 |---|---|---|
-| `type` | – | `reolink`, `instar`, `ring`, `generic` |
+| `type` | recognised | optional: `reolink`, `instar`, `ring`, `generic` – only needed if the recognition guesses wrong |
 | `host`, `username`, `password` | – | Reolink / INSTAR. Stream URLs are built automatically. |
 | `channel` | 0 | Reolink NVR / Home Hub channel (0 = first camera) |
 | `use_https` | Reolink: true | Reolink uses a self-signed certificate (not verified – keep cameras in your LAN). |

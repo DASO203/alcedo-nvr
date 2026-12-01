@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import datetime
+import json
 import logging
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import aiohttp
 
 from . import __version__
 from .api import Api
-from .config import AppConfig, CameraConfig, load_options, redact
+from .config import OPTIONS_FILE, AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
 from .export import Exporter
 from .live import LiveStreams
@@ -36,6 +37,7 @@ from .media import (
 from .motion import MotionDetector
 from .offers import Offers
 from .ollama import PullJobs
+from .probe import ProbeError, probe_camera
 from .ptz import OrientationTracker, PtzController, controller_for
 from .settings import Settings
 from .sources import ReolinkPoller, fetch_snapshot
@@ -385,10 +387,66 @@ class AlcedoApp:
         self.store.close()
 
 
+async def recognise_option_cameras(settings: Settings) -> None:
+    """Cameras in the app options without a type: find out what they are (once).
+
+    Only cameras with a host and no RTSP address need this; the result is kept
+    in /data/settings.json (per name and host) so later starts are instant.
+    """
+    try:
+        options = json.loads(OPTIONS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    known = settings.load()["detected"]
+    todo = [
+        c
+        for c in options.get("cameras", [])
+        if not c.get("type")
+        and not c.get("rtsp_main")
+        and c.get("host")
+        and (known.get(c.get("name", ""), {}).get("host") != str(c["host"]).strip())
+    ]
+    if not todo:
+        return
+    async with aiohttp.ClientSession() as session:
+
+        async def _one(cam: dict[str, Any]) -> None:
+            name, host = cam["name"], str(cam["host"]).strip()
+            try:
+                result = await asyncio.wait_for(
+                    probe_camera(session, host, cam.get("username", ""), cam.get("password", "")),
+                    90,
+                )
+            except (TimeoutError, ProbeError) as err:
+                _LOGGER.warning("Camera %s could not be recognised: %s", name, err or "timeout")
+                return
+            if not result.get("ok"):
+                _LOGGER.warning(
+                    "Camera %s could not be recognised (%s) - add its rtsp_main address",
+                    name,
+                    result.get("reason"),
+                )
+                return
+            found = {
+                k: v
+                for k, v in result["camera"].items()
+                if k in ("rtsp_main", "rtsp_sub", "use_https")
+            }
+            await asyncio.to_thread(
+                settings.set_detected, name, {**found, "type": result["type"], "host": host}
+            )
+            _LOGGER.info(
+                "Camera %s recognised: %s %s", name, result["type"], result.get("model", "")
+            )
+
+        await asyncio.gather(*(_one(c) for c in todo))
+
+
 async def main() -> None:
     settings = Settings()
     pulls = PullJobs()
     offers = Offers()
+    await recognise_option_cameras(settings)
     cfg = load_options(managed=ManagedCameras().load(), settings=settings.load())
     level = getattr(logging, cfg.log_level.upper(), logging.INFO)
     handler = logging.StreamHandler()
@@ -414,6 +472,7 @@ async def main() -> None:
             _LOGGER.info("Stopped")
             return
         _LOGGER.info("Settings changed, restarting the cameras")
+        await recognise_option_cameras(settings)
         cfg = load_options(managed=managed.load(), settings=settings.load())
         handler.filters.clear()
         handler.addFilter(RedactingFilter(cfg))

@@ -147,6 +147,19 @@ def validate_camera_settings(raw: Any) -> dict[str, Any]:
     return out
 
 
+def validate_detected(raw: Any) -> dict[str, Any]:
+    """What the app recognised for a camera of the app options (type etc.)."""
+    if not isinstance(raw, dict) or raw.get("type") not in ("reolink", "instar", "ring", "generic"):
+        raise ValueError("detected: type required")
+    out: dict[str, Any] = {"type": raw["type"], "host": str(raw.get("host") or "")[:253]}
+    for key in ("rtsp_main", "rtsp_sub"):
+        if raw.get(key):
+            out[key] = str(raw[key])[:2048]
+    if "use_https" in raw:
+        out["use_https"] = bool(raw["use_https"])
+    return out
+
+
 class Settings:
     """Read / change /data/settings.json (written atomically, app-only)."""
 
@@ -157,10 +170,13 @@ class Settings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"llm": {}, "cameras": {}}
+            return {"llm": {}, "cameras": {}, "detected": {}}
         if not isinstance(data, dict):
-            return {"llm": {}, "cameras": {}}
-        out: dict[str, Any] = {"llm": {}, "cameras": {}}
+            return {"llm": {}, "cameras": {}, "detected": {}}
+        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}}
+        for name, raw in (data.get("detected") or {}).items():
+            with contextlib.suppress(ValueError):
+                out["detected"][str(name)] = validate_detected(raw)
         with contextlib.suppress(ValueError):
             out["llm"] = validate_llm(data.get("llm") or {})
         for cam_id, raw in (data.get("cameras") or {}).items():
@@ -175,6 +191,11 @@ class Settings:
         tmp.write_text(json.dumps({"version": 1, **data}, indent=1), encoding="utf-8")
         tmp.chmod(0o600)
         tmp.replace(self.path)
+
+    def set_detected(self, name: str, found: dict[str, Any]) -> None:
+        data = self.load()
+        data["detected"][name] = validate_detected(found)
+        self._save(data)
 
     def update_llm(self, changes: dict[str, Any]) -> dict[str, Any]:
         data = self.load()

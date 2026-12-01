@@ -938,6 +938,7 @@ function cameraWizard() {
       if (!body.isConnected || w.step !== 0) return;
       const fresh = data.updated && data.updated >= started - 1;
       const known = new Set(w.offers.map(o => o.key));
+      w.offersUpdated = data.updated;
       w.offers = data.cameras;
       w.keys = [...w.keys.filter(k => w.offers.some(o => o.key === k)), ...w.offers.filter(o => !known.has(o.key)).map(o => o.key)];
       if (!data.connected) { renderOffers(false, false); polling = setTimeout(load, 4000); return; }
@@ -955,7 +956,8 @@ function cameraWizard() {
       next.hidden = true; return;
     }
     if (!w.offers.length) {
-      list.innerHTML = `<div class="note">All your Home Assistant cameras are already in Alcedo.</div>`;
+      list.innerHTML = w.offersUpdated ? `<div class="note">All your Home Assistant cameras are already in Alcedo.</div>`
+        : `<div class="note">Update the Alcedo NVR integration – then your Home Assistant cameras appear here.</div>`;
       next.hidden = true; return;
     }
     list.innerHTML = `<div class="models">${w.offers.map(o => `<div class="model${w.keys.includes(o.key) ? " on" : ""}" data-key="${esc(o.key)}" style="cursor:pointer">
