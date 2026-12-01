@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 - 2026-12-01
+
+- "Add camera" no longer points to Home Assistant menus: while the connection to Home Assistant is being established, the guide waits and shows the cameras as soon as they arrive.
+- Wording for cameras from the app configuration without menu paths.
+
 ## 0.7.0 - 2026-12-01
 
 - **Cameras from Home Assistant right in the web UI**: the "Add camera" guide lists the cameras Home Assistant knows (Reolink integration, Generic camera, ring-mqtt, ...) - tick them, choose what an alarm keeps, done. The live page shows "N cameras found in Home Assistant". The list comes from the Alcedo NVR integration (0.7.0); opening the guide asks it for a fresh scan. New API: `POST /api/cameras/offers` (integration), `GET /api/cameras/offers`, `POST /api/cameras/offers/add`. Logins stay inside the app and are never sent to the browser.

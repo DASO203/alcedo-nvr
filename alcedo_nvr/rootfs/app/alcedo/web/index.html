@@ -743,7 +743,7 @@ async function settingsTab(cam, body, sheet) {
   if (!body.isConnected) return;
   const n = (extra.masks || []).length;
   body.innerHTML = `<div class="content">
-    ${managed ? settingsHtml(s) : `<div class="note">This camera is set in the app configuration (Settings → Apps → Alcedo NVR → Configuration). Change recording and detection there – pan / tilt and privacy zones here.</div>`}
+    ${managed ? settingsHtml(s) : `<div class="note">This camera comes from the app configuration, so recording and detection are changed there. Pan / tilt and privacy zones are set here.</div>`}
     <div class="glass list">
       <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
@@ -933,27 +933,29 @@ function cameraWizard() {
     let tries = 0;
     const load = async () => {
       let data;
-      try { data = await api(`ui/cameras/offers?scan=${tries ? 0 : 1}`); } catch { data = { connected: false, cameras: [] }; }
+      // scan=1 asks Home Assistant for a fresh list (the app limits how often)
+      try { data = await api("ui/cameras/offers?scan=1"); } catch { data = { connected: false, cameras: [] }; }
       if (!body.isConnected || w.step !== 0) return;
       const fresh = data.updated && data.updated >= started - 1;
-      if (data.connected && !fresh && tries < 6) { tries += 1; polling = setTimeout(load, 1500); if (!data.cameras.length) return; }
+      const known = new Set(w.offers.map(o => o.key));
       w.offers = data.cameras;
-      if (!w.keys.length) w.keys = w.offers.map(o => o.key);
-      renderOffers(data.connected, fresh || tries >= 6);
+      w.keys = [...w.keys.filter(k => w.offers.some(o => o.key === k)), ...w.offers.filter(o => !known.has(o.key)).map(o => o.key)];
+      if (!data.connected) { renderOffers(false, false); polling = setTimeout(load, 4000); return; }
+      if (!fresh && tries < 8) { tries += 1; polling = setTimeout(load, 1500); }
+      renderOffers(true, fresh || tries >= 8);
     };
     load();
   }
   function renderOffers(connected, final) {
     const list = $("#ha-list", body), next = $("#next", foot);
     if (!list) return;
-    if (!connected) {
-      list.innerHTML = `<div class="note">To take over cameras from Home Assistant, the <b>Alcedo NVR integration</b> has to be installed and connected
-        (Home Assistant → Settings → Devices &amp; services). It finds the cameras of the Reolink integration, Generic camera, ring-mqtt and more – without entering logins again.</div>`;
+    if (!connected || (!w.offers.length && !final)) {
+      list.innerHTML = `<div class="scan" style="padding:10px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div>
+        <span class="muted small">${connected ? "Looking for cameras in Home Assistant …" : "Connecting to Home Assistant … your cameras appear here by themselves."}</span></div>`;
       next.hidden = true; return;
     }
     if (!w.offers.length) {
-      list.innerHTML = final ? `<div class="note">Every camera Home Assistant knows is already recorded by Alcedo – or it has no RTSP stream (e.g. the Ring core integration).</div>`
-        : `<div class="muted small">Still looking …</div>`;
+      list.innerHTML = `<div class="note">All your Home Assistant cameras are already in Alcedo.</div>`;
       next.hidden = true; return;
     }
     list.innerHTML = `<div class="models">${w.offers.map(o => `<div class="model${w.keys.includes(o.key) ? " on" : ""}" data-key="${esc(o.key)}" style="cursor:pointer">
