@@ -149,6 +149,7 @@ class AlcedoApp:
                             "labels": e.get("labels", []),
                             "description": (e.get("verdict") or {}).get("description"),
                             "has_clip": bool(e.get("clip_path")),
+                            "images": len(e.get("images") or []),
                         }
                         for e in events
                         if e["camera"] == cam.id
@@ -189,7 +190,9 @@ class AlcedoApp:
                 {
                     **cam.public_dict(),
                     "recording": self.recording.get(cam.id, False),
-                    "online": poller.online if poller else self.recording.get(cam.id),
+                    "online": poller.online
+                    if poller
+                    else (self.recording.get(cam.id) if cam.record != "off" else None),
                     "detection": cam.id not in self.events.paused,
                     "active_event": active.as_dict() if active else None,
                     "today": stats.get(cam.id, {"events": 0, "confirmed": 0}),
@@ -250,9 +253,10 @@ class AlcedoApp:
                 det.start()
                 self._workers.append(det)
             _LOGGER.info(
-                "Camera %s (%s): record=%s detect=%s objects=%s",
+                "Camera %s (%s): capture=%s record=%s detect=%s objects=%s",
                 cam.name,
                 cam.type,
+                cam.capture,
                 cam.record,
                 cam.detect,
                 ",".join(cam.objects),

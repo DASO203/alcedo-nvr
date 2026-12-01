@@ -1,5 +1,5 @@
 name: Alcedo NVR
-version: "0.4.0"
+version: "0.5.0"
 slug: alcedo_nvr
 description: Lean local NVR for Reolink, Instar & RTSP cameras with local AI (vision LLM) alarm review
 url: https://github.com/DASO203/alcedo-nvr
@@ -64,6 +64,7 @@ schema:
       rtsp_sub: str?
       snapshot_url: str?
       record: list(events|continuous|on_demand|off)?
+      capture: list(video|images|both)?
       detect: list(camera|motion|both|off)?
       objects: str?
       motion_sensitivity: int(1,100)?

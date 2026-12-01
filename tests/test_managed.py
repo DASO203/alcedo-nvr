@@ -120,3 +120,20 @@ def test_camera_api(tmp_path: Path) -> None:
             await client.close()
 
     asyncio.run(run())
+
+
+def test_capture_mode_and_update(tmp_path):
+    from alcedo.config import parse_options
+    from alcedo.managed import ManagedCameras, validate_camera
+
+    assert validate_camera({"name": "A", "rtsp_main": "rtsp://h/x"})["capture"] == "both"
+    with pytest.raises(ValueError):
+        validate_camera({"name": "A", "rtsp_main": "rtsp://h/x", "capture": "audio"})
+    store = ManagedCameras(tmp_path / "cameras.json")
+    store.add([{"name": "Tor", "rtsp_main": "rtsp://h/x"}], set())
+    updated = store.update("Tor", {"capture": "images", "objects": ["person"], "password": "x"})
+    assert updated["capture"] == "images" and updated["objects"] == "person"
+    assert updated["password"] == ""  # not editable here
+    assert store.update("Unbekannt", {"capture": "video"}) is None
+    cam = parse_options({"cameras": []}, store.load()).cameras[0]
+    assert cam.capture == "images" and cam.record == "off"  # pictures only: no recorder

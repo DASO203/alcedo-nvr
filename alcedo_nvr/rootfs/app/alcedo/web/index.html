@@ -2,164 +2,788 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>Alcedo NVR</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --fg:#1c2330; --muted:#677185; --accent:#1288e6; --ok:#1f9d55; --warn:#d97706; --bad:#dc2626; --line:#e3e6eb; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1b2027; --fg:#e7eaee; --muted:#98a2b3; --line:#2a313b; } }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-  header { display:flex; align-items:center; gap:12px; padding:16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  header h1 { font-size:18px; margin:0; }
-  .pill { padding:2px 8px; border-radius:99px; background:var(--card); border:1px solid var(--line); color:var(--muted); font-size:12px; }
-  main { padding:16px; max-width:1200px; margin:auto; }
-  h2 { font-size:15px; margin:20px 0 8px; }
-  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  .card img { width:100%; aspect-ratio:16/9; object-fit:cover; background:#000; display:block; }
-  .card .body { padding:10px 12px; }
-  .row { display:flex; justify-content:space-between; gap:8px; align-items:center; }
-  .muted { color:var(--muted); font-size:12px; }
-  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
-  a { color:var(--accent); }
-  details { margin-top:16px; } code { word-break:break-all; }
-  nav { display:flex; gap:4px; } nav button { border:1px solid var(--line); background:var(--card); color:var(--fg); padding:6px 12px; border-radius:8px; cursor:pointer; }
-  nav button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .tl-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
-  .tl { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
-  .tl-row { display:grid; grid-template-columns:120px 1fr; gap:8px; align-items:center; min-height:34px; }
-  .tl-name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .tl-track { position:relative; height:26px; background:var(--bg); border-radius:6px; cursor:crosshair; }
-  .tl-rec { position:absolute; top:9px; height:8px; background:#7cc4f5; border-radius:3px; }
-  .tl-ev { position:absolute; top:2px; width:6px; min-width:6px; height:22px; border-radius:3px; cursor:pointer; transform:translateX(-3px); }
-  .tl-ev.c { background:var(--bad); } .tl-ev.r { background:#9aa4b2; } .tl-ev.p { background:var(--warn); }
-  .tl-scale { position:relative; height:16px; margin-left:128px; font-size:11px; color:var(--muted); }
-  .tl-scale span { position:absolute; transform:translateX(-50%); }
-  .tl-now { position:absolute; top:0; bottom:0; width:2px; background:var(--accent); }
-  video { width:100%; max-height:60vh; background:#000; border-radius:10px; margin-top:12px; display:none; }
-  @media (max-width:600px) { .tl-row { grid-template-columns:70px 1fr; } .tl-scale { margin-left:78px; } }
+  :root {
+    color-scheme: dark;
+    --bg: #05070d;
+    --glass: rgba(255, 255, 255, .055);
+    --glass-strong: rgba(255, 255, 255, .09);
+    --glass-hover: rgba(255, 255, 255, .12);
+    --stroke: rgba(255, 255, 255, .11);
+    --stroke-strong: rgba(255, 255, 255, .2);
+    --fg: #f5f7fb;
+    --muted: rgba(235, 240, 250, .58);
+    --faint: rgba(235, 240, 250, .36);
+    --accent: #5ac8fa;
+    --accent-2: #7d7aff;
+    --ok: #30d158;
+    --warn: #ffd60a;
+    --bad: #ff453a;
+    --radius: 22px;
+    --radius-s: 14px;
+    --blur: saturate(180%) blur(28px);
+    --shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+    color: var(--fg); background: var(--bg); overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* ambient light behind the glass */
+  body::before {
+    content: ""; position: fixed; inset: -20vmax; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(40vmax 40vmax at 12% 8%, rgba(90, 200, 250, .22), transparent 60%),
+      radial-gradient(45vmax 45vmax at 88% 18%, rgba(125, 122, 255, .2), transparent 60%),
+      radial-gradient(50vmax 50vmax at 50% 110%, rgba(48, 209, 88, .1), transparent 60%),
+      var(--bg);
+    filter: saturate(120%);
+  }
+  .glass {
+    background: var(--glass); border: 1px solid var(--stroke); border-radius: var(--radius);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow);
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); text-decoration: none; }
+  [hidden] { display: none !important; }
+
+  /* ---------------------------------------------------------------- top bar */
+  .top {
+    position: sticky; top: 0; z-index: 20; padding: 14px 20px calc(10px);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    background: linear-gradient(to bottom, rgba(5, 7, 13, .75), rgba(5, 7, 13, .35));
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    border-bottom: 1px solid rgba(255, 255, 255, .06);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; letter-spacing: -.01em; }
+  .brand .logo {
+    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 20px rgba(90, 200, 250, .35);
+  }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    padding: 5px 11px; border-radius: 99px; font-size: 12.5px; color: var(--muted);
+    background: var(--glass); border: 1px solid var(--stroke); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+  .seg {
+    margin-left: auto; display: flex; padding: 4px; gap: 2px; border-radius: 14px;
+    background: rgba(255, 255, 255, .06); border: 1px solid var(--stroke);
+  }
+  .seg button {
+    border: 0; background: transparent; padding: 7px 14px; border-radius: 10px; color: var(--muted); font-weight: 550; font-size: 13.5px;
+    transition: background .25s, color .25s;
+  }
+  .seg button.on { background: rgba(255, 255, 255, .14); color: var(--fg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 4px 14px rgba(0, 0, 0, .3); }
+  @media (max-width: 760px) { .seg { margin-left: 0; width: 100%; } .seg button { flex: 1; padding: 8px 6px; } }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 22px 20px 80px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 26px 0 14px; flex-wrap: wrap; }
+  .head:first-child { margin-top: 4px; }
+  h2 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
+  .sub { color: var(--muted); font-size: 13.5px; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+
+  .btn {
+    border: 1px solid var(--stroke); background: var(--glass-strong); padding: 9px 16px; border-radius: 12px; font-weight: 600; font-size: 14px;
+    transition: background .2s, transform .1s; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn:hover { background: var(--glass-hover); }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #031018; box-shadow: 0 8px 24px rgba(90, 200, 250, .3); }
+  .btn.danger { color: var(--bad); }
+  .btn.small { padding: 6px 11px; font-size: 13px; border-radius: 10px; }
+  .btn:disabled { opacity: .45; pointer-events: none; }
+
+  /* ---------------------------------------------------------------- cameras */
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  .cam { overflow: hidden; display: flex; flex-direction: column; transition: transform .25s, border-color .25s; }
+  .cam:hover { transform: translateY(-2px); border-color: var(--stroke-strong); }
+  .media { position: relative; aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; }
+  .media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .media .over {
+    position: absolute; inset: auto 10px 10px 10px; display: flex; gap: 6px; flex-wrap: wrap;
+  }
+  .badge {
+    font-size: 11.5px; font-weight: 600; padding: 4px 9px; border-radius: 99px; color: #fff;
+    background: rgba(0, 0, 0, .42); border: 1px solid rgba(255, 255, 255, .14);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: inline-flex; align-items: center; gap: 5px;
+  }
+  .badge.live { background: rgba(255, 69, 58, .75); border-color: transparent; }
+  .cam .body { padding: 14px 16px 16px; display: grid; gap: 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .name { font-weight: 650; font-size: 16px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stats { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+  .stats b { color: var(--fg); font-weight: 650; }
+
+  .switch { position: relative; width: 46px; height: 28px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; border-radius: 99px; background: rgba(255, 255, 255, .16); transition: background .25s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::after { transform: translateX(18px); }
+
+  .empty { padding: 34px; text-align: center; display: grid; gap: 12px; justify-items: center; }
+  .empty .icon { font-size: 40px; }
+
+  /* ---------------------------------------------------------------- events */
+  .strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+  .strip > * { scroll-snap-align: start; }
+  .ev { overflow: hidden; cursor: pointer; transition: transform .2s, border-color .2s; }
+  .ev:hover { transform: translateY(-2px); border-color: var(--stroke-strong); }
+  .ev .body { padding: 11px 13px 13px; display: grid; gap: 4px; }
+  .ev .desc { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .state { font-size: 12px; font-weight: 650; padding: 3px 8px; border-radius: 99px; }
+  .state.c { color: #fff; background: rgba(255, 69, 58, .8); }
+  .state.r { color: var(--muted); background: rgba(255, 255, 255, .08); }
+  .state.p { color: #1a1400; background: var(--warn); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  .filters button { border: 1px solid var(--stroke); background: var(--glass); padding: 6px 13px; border-radius: 99px; color: var(--muted); font-size: 13px; font-weight: 550; }
+  .filters button.on { background: rgba(255, 255, 255, .14); color: var(--fg); border-color: var(--stroke-strong); }
+
+  /* ---------------------------------------------------------------- timeline */
+  .tl-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .tl-bar input[type=date] { background: var(--glass-strong); border: 1px solid var(--stroke); border-radius: 12px; padding: 8px 12px; color-scheme: dark; }
+  .tl { padding: 14px 18px 18px; }
+  .tl-row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; min-height: 40px; }
+  .tl-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tl-track { position: relative; height: 30px; background: rgba(255, 255, 255, .05); border-radius: 9px; cursor: crosshair; overflow: hidden; }
+  .tl-rec { position: absolute; top: 11px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(90, 200, 250, .7), rgba(125, 122, 255, .7)); }
+  .tl-ev { position: absolute; top: 3px; width: 7px; height: 24px; border-radius: 4px; transform: translateX(-3px); cursor: pointer; }
+  .tl-ev.c { background: var(--bad); box-shadow: 0 0 10px rgba(255, 69, 58, .7); }
+  .tl-ev.r { background: rgba(255, 255, 255, .35); }
+  .tl-ev.p { background: var(--warn); }
+  .tl-scale { position: relative; height: 18px; margin-left: 152px; font-size: 11px; color: var(--faint); }
+  .tl-scale span { position: absolute; transform: translateX(-50%); }
+  .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .player { margin-top: 16px; overflow: hidden; }
+  .player video { width: 100%; max-height: 62vh; display: block; background: #000; }
+  .player .cap { padding: 10px 14px; font-size: 13.5px; color: var(--muted); }
+  @media (max-width: 640px) { .tl-row { grid-template-columns: 80px 1fr; } .tl-scale { margin-left: 92px; } }
+
+  /* ---------------------------------------------------------------- list rows (cameras tab) */
+  .list { display: grid; gap: 12px; }
+  .item { display: grid; grid-template-columns: 112px 1fr auto; gap: 16px; align-items: center; padding: 12px; }
+  .item .thumb { width: 112px; aspect-ratio: 16 / 9; border-radius: 12px; background: #000 center / cover no-repeat; }
+  .item .meta { display: grid; gap: 4px; min-width: 0; }
+  .item .actions { display: flex; gap: 8px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: rgba(255, 255, 255, .07); border: 1px solid var(--stroke); color: var(--muted); }
+  @media (max-width: 640px) { .item { grid-template-columns: 80px 1fr; } .item .thumb { width: 80px; } .item .actions { grid-column: 1 / -1; } }
+  .conn { padding: 16px 18px; display: grid; gap: 8px; }
+  code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: rgba(255, 255, 255, .08); padding: 2px 7px; border-radius: 7px; word-break: break-all; }
+
+  /* ---------------------------------------------------------------- sheet (modal) */
+  .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    display: grid; place-items: center; padding: 18px; animation: fade .25s ease; }
+  .sheet { width: min(640px, 100%); max-height: calc(100vh - 36px); overflow: auto; background: rgba(28, 31, 40, .72); border-radius: 28px;
+    border: 1px solid var(--stroke-strong); backdrop-filter: saturate(180%) blur(40px); -webkit-backdrop-filter: saturate(180%) blur(40px);
+    box-shadow: 0 40px 120px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .12); animation: rise .35s cubic-bezier(.2, .9, .25, 1); }
+  .sheet.wide { width: min(920px, 100%); }
+  .sheet header { display: flex; align-items: center; gap: 12px; padding: 20px 22px 6px; }
+  .sheet header h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; flex: 1; }
+  .x { border: 0; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, .1); color: var(--muted); font-size: 16px; }
+  .sheet .content { padding: 10px 22px 22px; display: grid; gap: 16px; }
+  .sheet footer { display: flex; gap: 10px; justify-content: flex-end; padding: 0 22px 22px; flex-wrap: wrap; }
+  .sheet footer .spacer { flex: 1; }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(.98); } }
+
+  .steps { display: flex; gap: 6px; padding: 0 22px; }
+  .steps i { height: 4px; flex: 1; border-radius: 4px; background: rgba(255, 255, 255, .1); transition: background .3s; }
+  .steps i.on { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+  label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 550; }
+  .field input, .field select {
+    width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(255, 255, 255, .06);
+    color: var(--fg); font-size: 15px; outline: none; transition: border-color .2s, background .2s;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); background: rgba(255, 255, 255, .09); }
+  .field small { color: var(--faint); font-weight: 400; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+
+  .choices { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .choice {
+    text-align: left; padding: 14px; border-radius: 18px; border: 1px solid var(--stroke); background: rgba(255, 255, 255, .05);
+    display: grid; gap: 4px; align-content: start; transition: border-color .2s, background .2s, transform .1s;
+  }
+  .choice:active { transform: scale(.98); }
+  .choice .ic { font-size: 22px; }
+  .choice b { font-size: 14.5px; }
+  .choice span { font-size: 12.5px; color: var(--muted); }
+  .choice.on { border-color: var(--accent); background: rgba(90, 200, 250, .12); box-shadow: 0 0 0 3px rgba(90, 200, 250, .15); }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pills button { border: 1px solid var(--stroke); background: rgba(255, 255, 255, .05); padding: 8px 14px; border-radius: 99px; font-size: 13.5px; color: var(--muted); }
+  .pills button.on { border-color: var(--accent); color: var(--fg); background: rgba(90, 200, 250, .14); }
+  .group { display: grid; gap: 10px; }
+  .group > .label { font-size: 13px; color: var(--muted); font-weight: 600; }
+
+  .note { padding: 12px 14px; border-radius: 14px; font-size: 13.5px; background: rgba(255, 255, 255, .06); border: 1px solid var(--stroke); }
+  .note.warn { background: rgba(255, 214, 10, .1); border-color: rgba(255, 214, 10, .3); }
+  .note.bad { background: rgba(255, 69, 58, .12); border-color: rgba(255, 69, 58, .35); }
+  .note.ok { background: rgba(48, 209, 88, .1); border-color: rgba(48, 209, 88, .3); }
+
+  .scan { display: grid; justify-items: center; gap: 16px; padding: 26px 0 10px; text-align: center; }
+  .ring { width: 92px; height: 92px; border-radius: 50%; position: relative; display: grid; place-items: center; font-size: 34px;
+    background: radial-gradient(circle, rgba(90, 200, 250, .25), transparent 65%); }
+  .ring::before, .ring::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: pulse 2s infinite; }
+  .ring::after { animation-delay: 1s; }
+  @keyframes pulse { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+  .found { display: flex; gap: 14px; align-items: center; padding: 14px; }
+  .found .big { font-size: 30px; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: rgba(48, 209, 88, .15); }
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .gallery img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; cursor: zoom-in; background: #000; }
+  .viewer { width: 100%; border-radius: 18px; background: #000; display: block; max-height: 60vh; object-fit: contain; }
+  .range { width: 100%; accent-color: var(--accent); }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; padding: 12px 18px; border-radius: 16px;
+    background: rgba(40, 44, 56, .85); border: 1px solid var(--stroke-strong); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
+    font-size: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, .5); animation: rise .3s ease; }
 </style>
 </head>
 <body>
-<header>
-  <h1>🐦 Alcedo NVR</h1>
-  <span class="pill" id="ver">…</span>
-  <span class="pill" id="disk">…</span>
-  <span class="pill" id="llm">…</span>
-  <nav><button id="tab-live" class="on">Übersicht</button><button id="tab-tl">Zeitverlauf</button></nav>
-</header>
-<main>
-<section id="view-tl" hidden>
-  <div class="tl-head">
-    <button id="tl-prev">◀</button><input type="date" id="tl-day"><button id="tl-next">▶</button>
-    <span class="muted">Balken = Aufnahme (Klick spielt ab dieser Zeit ab) · <span style="color:var(--bad)">■</span> Alarm · <span style="color:#9aa4b2">■</span> verworfen · <span style="color:var(--warn)">■</span> in Prüfung</span>
+<div class="top">
+  <div class="brand"><div class="logo">🐦</div>Alcedo NVR</div>
+  <div class="chips">
+    <span class="chip" id="chip-ver">…</span>
+    <span class="chip" id="chip-disk">…</span>
+    <span class="chip" id="chip-ai">…</span>
   </div>
-  <div class="tl" id="tl"></div>
-  <div id="tl-info" class="muted" style="margin-top:8px"></div>
-  <video id="player" controls playsinline></video>
-</section>
-<section id="view-live">
-  <h2>Kameras</h2>
-  <div class="grid" id="cams"></div>
-  <h2>Letzte Ereignisse</h2>
-  <div class="grid" id="events"></div>
-  <details>
-    <summary>Verbindung für die Integration (manuelle Einrichtung)</summary>
-    <p class="muted">Normalerweise wird die Integration automatisch gefunden. Für die manuelle Einrichtung:</p>
-    <p>Host: <code id="host"></code> · Port: <code>8765</code><br>API-Key: <code id="key">(klicken zum Anzeigen)</code></p>
-  </details>
-</section>
-</main>
-<script>
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-const t = ts => ts ? new Date(ts * 1000).toLocaleString() : "–";
-async function j(u, o) { const r = await fetch(u, o); if (!r.ok) throw new Error(r.status); return r.json(); }
+  <nav class="seg" id="nav">
+    <button data-view="home" class="on">Übersicht</button>
+    <button data-view="timeline">Zeitverlauf</button>
+    <button data-view="events">Ereignisse</button>
+    <button data-view="cameras">Kameras</button>
+  </nav>
+</div>
 
-async function load() {
-  const info = await j("ui/info");
-  document.getElementById("ver").textContent = "v" + info.version;
-  document.getElementById("disk").textContent = `Speicher ${info.storage.used_percent ?? "?"}% / max ${info.storage.max_percent}%`;
-  document.getElementById("llm").textContent = info.llm.enabled ? `KI: ${info.llm.model}${info.llm.last_error ? " ⚠" : ""}` : "KI aus";
-  document.getElementById("cams").innerHTML = info.cameras.map(c => `
-    <div class="card">
-      <img loading="lazy" src="ui/cameras/${encodeURIComponent(c.id)}/snapshot.jpg?${Date.now()}" alt="">
-      <div class="body">
-        <div class="row"><b>${esc(c.name)}</b><span class="${c.online ? "ok" : "bad"}">${c.online ? "online" : "offline"}</span></div>
-        <div class="muted">${esc(c.type)} · Aufnahme: ${esc(c.record)} ${c.recording ? "●" : "○"} · Erkennung: ${esc(c.detect)}</div>
-        <div class="row"><span class="muted">Heute: ${c.today.events} Ereignisse, ${c.today.confirmed} bestätigt</span>
-        <button data-cam="${esc(c.id)}" data-on="${c.detection}">${c.detection ? "Pausieren" : "Aktivieren"}</button></div>
-      </div>
-    </div>`).join("") || '<p class="muted">Noch keine Kamera konfiguriert (Tab „Konfiguration“).</p>';
-  document.querySelectorAll("button[data-cam]").forEach(b => b.onclick = async () => {
-    await j(`ui/cameras/${b.dataset.cam}/detection`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({enabled: b.dataset.on !== "true"})});
-    load();
-  });
-  const events = await j("ui/events?limit=30");
-  document.getElementById("events").innerHTML = events.map(e => {
-    const v = e.verdict, state = e.confirmed === null ? '<span class="warn">wird geprüft…</span>' : e.confirmed ? '<span class="bad">Alarm</span>' : '<span class="ok">kein Alarm</span>';
-    return `<div class="card">
-      ${e.snapshot_path ? `<img loading="lazy" src="ui/events/${encodeURIComponent(e.id)}/snapshot.jpg" alt="">` : ""}
-      <div class="body">
-        <div class="row"><b>${esc(e.camera)}</b>${state}</div>
-        <div class="muted">${t(e.start)} · ${esc(e.labels.join(", "))}</div>
-        ${v ? `<div>${esc(v.description)} <span class="muted">(${Math.round(v.confidence*100)}%, ${v.seconds}s)</span></div>` : ""}
-        ${e.clip_path ? `<a href="ui/events/${encodeURIComponent(e.id)}/clip.mp4" target="_blank">Clip ansehen</a>` : ""}
-      </div></div>`;
-  }).join("") || '<p class="muted">Noch keine Ereignisse.</p>';
+<main>
+  <!-- overview -->
+  <section id="view-home">
+    <div class="head"><div><h2>Kameras</h2><div class="sub" id="home-sub"></div></div>
+      <button class="btn" data-action="wizard">＋ Kamera hinzufügen</button></div>
+    <div class="grid" id="home-cams"></div>
+    <div class="head"><div><h2>Letzte Ereignisse</h2><div class="sub">Von der lokalen KI geprüft</div></div>
+      <button class="btn small" data-goto="events">Alle anzeigen</button></div>
+    <div class="strip" id="home-events"></div>
+  </section>
+
+  <!-- timeline -->
+  <section id="view-timeline" hidden>
+    <div class="head"><div><h2>Zeitverlauf</h2><div class="sub">Balken anklicken spielt die Aufnahme ab dieser Zeit ab</div></div></div>
+    <div class="tl-bar">
+      <button class="btn small" id="tl-prev">‹</button>
+      <input type="date" id="tl-day">
+      <button class="btn small" id="tl-next">›</button>
+      <button class="btn small" id="tl-today">Heute</button>
+      <div class="legend"><span><i style="background:var(--bad)"></i>Alarm</span><span><i style="background:rgba(255,255,255,.35)"></i>verworfen</span>
+        <span><i style="background:var(--warn)"></i>in Prüfung</span><span><i style="background:linear-gradient(90deg,var(--accent),var(--accent-2))"></i>Aufnahme</span></div>
+    </div>
+    <div class="glass tl" id="tl"></div>
+    <div class="glass player" id="tl-player" hidden><video id="tl-video" controls playsinline></video><div class="cap" id="tl-cap"></div></div>
+  </section>
+
+  <!-- events -->
+  <section id="view-events" hidden>
+    <div class="head"><div><h2>Ereignisse</h2><div class="sub">Die letzten 100 Ereignisse aller Kameras</div></div>
+      <div class="filters" id="ev-filter">
+        <button data-f="all" class="on">Alle</button><button data-f="c">Alarme</button><button data-f="r">Verworfen</button><button data-f="p">In Prüfung</button>
+      </div></div>
+    <div class="grid" id="ev-grid"></div>
+  </section>
+
+  <!-- cameras -->
+  <section id="view-cameras" hidden>
+    <div class="head"><div><h2>Kameras verwalten</h2><div class="sub">Aufnahmeart, Aufnahme und Erkennung pro Kamera</div></div>
+      <button class="btn primary" data-action="wizard">＋ Kamera hinzufügen</button></div>
+    <div class="list" id="cam-list"></div>
+    <div class="head"><div><h2>Verbindung</h2><div class="sub">Nur für die manuelle Einrichtung der Integration nötig</div></div></div>
+    <div class="glass conn">
+      <div>Host <code id="conn-host">–</code> · Port <code>8765</code></div>
+      <div>API-Key <code id="conn-key">verborgen</code> <button class="btn small" id="conn-show">Anzeigen</button></div>
+    </div>
+  </section>
+</main>
+
+<div id="layer"></div>
+
+<script>
+"use strict";
+/* ============================================================ helpers */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const enc = encodeURIComponent;
+const when = ts => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+const hms = ts => new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts.body ? { ...opts, headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.body) } : opts);
+  if (!res.ok) { const text = await res.text().catch(() => ""); const err = new Error(text || res.statusText); err.status = res.status; throw err; }
+  return res.headers.get("content-type")?.includes("json") ? res.json() : res.text();
 }
-document.getElementById("key").onclick = async ev => {
-  const k = await j("ui/key"); ev.target.textContent = k.api_key; document.getElementById("host").textContent = k.host;
+function toast(text) {
+  const el = document.createElement("div"); el.className = "toast"; el.textContent = text;
+  document.body.append(el); setTimeout(() => el.remove(), 3200);
+}
+
+const LABELS = { person: "Person", vehicle: "Fahrzeug", animal: "Tier", motion: "Bewegung", alarm: "Alarm", alarm_input: "Alarmeingang", audio: "Geräusch" };
+const TYPE = { reolink: "Reolink", instar: "INSTAR", ring: "Ring", generic: "RTSP-Kamera" };
+const CAPTURE = {
+  both: { ic: "🎞️", t: "Video + Bilder", d: "Clip mit Vorlauf und bis zu 10 Bilder" },
+  video: { ic: "🎬", t: "Nur Video", d: "Clip mit ein paar Sekunden Vorlauf" },
+  images: { ic: "🖼️", t: "Nur Bilder", d: "Bildserie, keine Daueraufnahme – spart Speicher" },
 };
-const dayInput = document.getElementById("tl-day");
+const RECORD = {
+  events: { ic: "⏺️", t: "Bei Alarm", d: "Aufnahme mit Vorlauf, nur Alarme werden behalten" },
+  continuous: { ic: "♾️", t: "Dauerhaft", d: "24/7 im Zeitverlauf, braucht viel Speicher" },
+  on_demand: { ic: "🔋", t: "Nur bei Bedarf", d: "Stream nur während eines Alarms (Ring, Akku)" },
+};
+const DETECT = {
+  auto: { t: "Automatisch", d: "Kamera-KI bei Reolink/INSTAR, sonst Bewegung" },
+  camera: { t: "Kamera", d: "Alarme der Kamera selbst" },
+  motion: { t: "Bewegung", d: "Eigene Bewegungserkennung" },
+  both: { t: "Beides", d: "Kamera und Bewegung" },
+  off: { t: "Keine", d: "Nur über Home Assistant auslösen" },
+};
+const OBJECTS = ["person", "vehicle", "animal", "motion"];
+const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e.confirmed ? "c" : "r";
+const STATE_TEXT = { c: "Alarm", r: "Kein Alarm", p: "Wird geprüft" };
+
+let INFO = null, EVENTS = [], VIEW = "home", FILTER = "all";
+
+/* ============================================================ navigation */
+function show(view) {
+  VIEW = view;
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+  ["home", "timeline", "events", "cameras"].forEach(v => $("#view-" + v).hidden = v !== view);
+  refresh();
+}
+$$("#nav button").forEach(b => b.onclick = () => show(b.dataset.view));
+document.addEventListener("click", ev => {
+  const go = ev.target.closest("[data-goto]"); if (go) show(go.dataset.goto);
+  const act = ev.target.closest("[data-action=wizard]"); if (act) wizard();
+});
+
+/* ============================================================ data */
+async function loadInfo() {
+  INFO = await api("ui/info");
+  $("#chip-ver").innerHTML = `v${esc(INFO.version)}`;
+  const used = INFO.storage.used_percent;
+  const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
+  $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Speicher ${used ?? "?"} %`;
+  $("#chip-ai").innerHTML = INFO.llm.enabled
+    ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>KI ${esc(INFO.llm.model)}`
+    : `<span class="dot"></span>KI aus`;
+}
+async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); }
+
+function snapUrl(cam) { return `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Math.floor(Date.now() / 15000)}`; }
+function eventThumb(e) {
+  if (e.snapshot_path) return `ui/events/${enc(e.id)}/snapshot.jpg`;
+  if ((e.images || []).length) return `ui/events/${enc(e.id)}/images/1.jpg`;
+  return "";
+}
+
+/* ============================================================ overview */
+function camCard(c) {
+  const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
+  const cap = CAPTURE[c.capture] || CAPTURE.both;
+  const active = c.active_event;
+  return `<article class="glass cam">
+    <div class="media"><img loading="lazy" src="${snapUrl(c)}" alt="" onerror="this.style.opacity=0">
+      <div class="over">${active ? `<span class="badge live">● Ereignis</span>` : ""}
+        <span class="badge">${cap.ic} ${esc(cap.t)}</span>${c.recording ? `<span class="badge">⏺ Aufnahme</span>` : ""}</div></div>
+    <div class="body">
+      <div class="row"><span class="name">${esc(c.name)}</span><span class="chip"><span class="dot ${online}"></span>${online === "ok" ? "online" : online === "bad" ? "offline" : "–"}</span></div>
+      <div class="row"><div class="stats"><span><b>${c.today.events}</b> Ereignisse</span><span><b>${c.today.confirmed}</b> Alarme</span></div>
+        <label class="switch" title="Alarmerkennung"><input type="checkbox" data-detect="${esc(c.id)}" ${c.detection ? "checked" : ""}><span></span></label></div>
+    </div></article>`;
+}
+function evCard(e) {
+  const s = stateOf(e), thumb = eventThumb(e), v = e.verdict;
+  const media = e.clip_path ? "🎬" : (e.images || []).length ? `🖼️ ${e.images.length}` : "";
+  return `<article class="glass ev" data-event="${esc(e.id)}">
+    <div class="media">${thumb ? `<img loading="lazy" src="${thumb}" alt="">` : ""}<div class="over"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
+    <div class="body"><div class="row"><b>${esc(camName(e.camera))}</b><span class="faint" style="font-size:12.5px">${when(e.start)}</span></div>
+      <div class="desc">${v ? esc(v.description) : esc((e.labels || []).map(l => LABELS[l] || l).join(", "))}</div></div></article>`;
+}
+const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
+
+function renderHome() {
+  const cams = INFO.cameras;
+  $("#home-sub").textContent = cams.length ? `${cams.length} Kamera${cams.length > 1 ? "s" : ""} · heute ${cams.reduce((n, c) => n + c.today.confirmed, 0)} Alarme` : "";
+  $("#home-cams").innerHTML = cams.map(camCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><div class="icon">📷</div>
+    <b>Noch keine Kamera</b><span class="muted">Der Assistent führt dich in drei Schritten durch – Typ und Stream-Pfade erkennt Alcedo selbst.</span>
+    <button class="btn primary" data-action="wizard">Erste Kamera hinzufügen</button></div>`;
+  $("#home-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">Noch keine Ereignisse.</span></div>`;
+  bindCommon();
+}
+function bindCommon() {
+  $$("[data-detect]").forEach(el => el.onchange = async () => {
+    await api(`ui/cameras/${enc(el.dataset.detect)}/detection`, { method: "POST", body: { enabled: el.checked } });
+    toast(el.checked ? "Alarmerkennung aktiv" : "Alarmerkennung pausiert");
+  });
+  $$("[data-event]").forEach(el => el.onclick = () => openEvent(el.dataset.event));
+}
+
+/* ============================================================ events */
+function renderEvents() {
+  const list = EVENTS.filter(e => FILTER === "all" || stateOf(e) === FILTER);
+  $("#ev-grid").innerHTML = list.map(evCard).join("") || `<div class="glass empty" style="grid-column:1/-1"><span class="muted">Keine Ereignisse.</span></div>`;
+  bindCommon();
+}
+$$("#ev-filter button").forEach(b => b.onclick = () => {
+  FILTER = b.dataset.f; $$("#ev-filter button").forEach(x => x.classList.toggle("on", x === b)); renderEvents();
+});
+
+function openEvent(id) {
+  const e = EVENTS.find(x => x.id === id); if (!e) return;
+  const s = stateOf(e), v = e.verdict, images = e.images || [];
+  const sheet = openSheet(`<header><h3>${esc(camName(e.camera))} · ${when(e.start)}</h3><button class="x" data-close>✕</button></header>
+    <div class="content">
+      ${e.clip_path ? `<video class="viewer" src="ui/events/${enc(e.id)}/clip.mp4" controls autoplay playsinline></video>`
+        : images.length ? `<img class="viewer" id="ev-big" src="ui/events/${enc(e.id)}/images/1.jpg" alt="">`
+        : e.snapshot_path ? `<img class="viewer" src="ui/events/${enc(e.id)}/snapshot.jpg" alt="">` : ""}
+      ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img="${i + 1}" src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
+      <div class="row" style="justify-content:flex-start;gap:8px"><span class="state ${s}">${STATE_TEXT[s]}</span>
+        ${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
+      ${v ? `<div class="note">${esc(v.description)}<div class="faint" style="margin-top:4px;font-size:12.5px">Sicherheit ${Math.round(v.confidence * 100)} % · geprüft in ${v.seconds} s</div></div>` : ""}
+    </div>`, true);
+  $$("[data-img]", sheet).forEach(img => img.onclick = () => {
+    const big = $("#ev-big", sheet);
+    if (big) big.src = img.src; else window.open(img.src, "_blank");
+  });
+}
+
+/* ============================================================ timeline */
+const dayInput = $("#tl-day");
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 dayInput.value = iso(new Date());
 const pct = (ts, tl) => ((ts - tl.start) / 86400 * 100).toFixed(3) + "%";
-const hm = ts => new Date(ts * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
 function play(url, text) {
-  const v = document.getElementById("player");
-  v.src = url; v.style.display = "block"; v.play().catch(() => {});
-  document.getElementById("tl-info").textContent = text;
+  $("#tl-player").hidden = false;
+  const v = $("#tl-video"); v.src = url; v.play().catch(() => {});
+  $("#tl-cap").textContent = text;
 }
-async function loadTimeline() {
-  const tl = await j("ui/timeline?day=" + dayInput.value);
+$("#tl-video").onerror = () => { $("#tl-cap").textContent = "Zu dieser Zeit gibt es keine Aufnahme."; };
+async function renderTimeline() {
+  const tl = await api("ui/timeline?day=" + dayInput.value);
   const now = Date.now() / 1000;
-  let html = '<div class="tl-scale">' + [0,3,6,9,12,15,18,21,24].map(h => `<span style="left:${h/24*100}%">${h}:00</span>`).join("") + "</div>";
+  let html = `<div class="tl-scale">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span style="left:${h / 24 * 100}%">${h}:00</span>`).join("")}</div>`;
   html += tl.cameras.map(c => `<div class="tl-row"><div class="tl-name" title="${esc(c.name)}">${esc(c.name)}</div>
-    <div class="tl-track" data-cam="${esc(c.id)}">
+    <div class="tl-track" data-cam="${esc(c.id)}" data-name="${esc(c.name)}">
       ${c.recordings.map(([a, b]) => `<div class="tl-rec" style="left:${pct(a, tl)};width:${((b - a) / 86400 * 100).toFixed(3)}%"></div>`).join("")}
-      ${c.events.map(e => `<div class="tl-ev ${e.confirmed === null ? "p" : e.confirmed ? "c" : "r"}" data-ev="${esc(e.id)}" data-clip="${e.has_clip}"
-          style="left:${pct(e.start, tl)}" title="${hm(e.start)} ${esc(e.labels.join(", "))} ${esc(e.description || "")}"></div>`).join("")}
+      ${c.events.map(e => `<div class="tl-ev ${stateOf(e)}" data-ev="${esc(e.id)}" data-clip="${e.has_clip}" data-images="${e.images || 0}"
+        style="left:${pct(e.start, tl)}" title="${hms(e.start)} ${esc((e.labels || []).map(l => LABELS[l] || l).join(", "))} ${esc(e.description || "")}"></div>`).join("")}
       ${now > tl.start && now < tl.end ? `<div class="tl-now" style="left:${pct(now, tl)}"></div>` : ""}
-    </div></div>`).join("") || '<p class="muted">Keine Kameras.</p>';
-  const box = document.getElementById("tl");
-  box.innerHTML = html;
-  box.querySelectorAll(".tl-ev").forEach(el => el.onclick = ev => {
+    </div></div>`).join("") || `<div class="empty"><span class="muted">Keine Kameras.</span></div>`;
+  const box = $("#tl"); box.innerHTML = html;
+  $$(".tl-ev", box).forEach(el => el.onclick = ev => {
     ev.stopPropagation();
-    const id = el.dataset.ev;
-    if (el.dataset.clip === "true") play(`ui/events/${encodeURIComponent(id)}/clip.mp4`, el.title);
-    else { document.getElementById("tl-info").innerHTML = `${esc(el.title)} – kein Clip, <a target="_blank" href="ui/events/${encodeURIComponent(id)}/snapshot.jpg">Snapshot</a>`; }
+    if (el.dataset.clip === "true") play(`ui/events/${enc(el.dataset.ev)}/clip.mp4`, el.title);
+    else { if (!EVENTS.find(x => x.id === el.dataset.ev)) loadEvents(100).then(() => openEvent(el.dataset.ev)); else openEvent(el.dataset.ev); }
   });
-  box.querySelectorAll(".tl-track").forEach(track => track.onclick = ev => {
+  $$(".tl-track", box).forEach(track => track.onclick = ev => {
     const r = track.getBoundingClientRect();
     const ts = tl.start + (ev.clientX - r.left) / r.width * 86400 - 10;
-    play(`ui/cameras/${encodeURIComponent(track.dataset.cam)}/recording.mp4?start=${Math.floor(ts)}&duration=60`,
-         `${track.parentElement.querySelector(".tl-name").textContent}: Aufnahme ab ${hm(ts)}`);
+    play(`ui/cameras/${enc(track.dataset.cam)}/recording.mp4?start=${Math.floor(ts)}&duration=60`, `${track.dataset.name}: Aufnahme ab ${hms(ts)}`);
   });
 }
-document.getElementById("player").onerror = () => { document.getElementById("tl-info").textContent = "Zu dieser Zeit gibt es keine Aufnahme."; };
-dayInput.onchange = loadTimeline;
-const shift = n => { const d = new Date(dayInput.value); d.setDate(d.getDate() + n); dayInput.value = iso(d); loadTimeline(); };
-document.getElementById("tl-prev").onclick = () => shift(-1);
-document.getElementById("tl-next").onclick = () => shift(1);
-function tab(tl) {
-  document.getElementById("view-tl").hidden = !tl; document.getElementById("view-live").hidden = tl;
-  document.getElementById("tab-tl").classList.toggle("on", tl); document.getElementById("tab-live").classList.toggle("on", !tl);
-  if (tl) loadTimeline();
+const shiftDay = n => { const d = new Date(dayInput.value); d.setDate(d.getDate() + n); dayInput.value = iso(d); renderTimeline(); };
+$("#tl-prev").onclick = () => shiftDay(-1);
+$("#tl-next").onclick = () => shiftDay(1);
+$("#tl-today").onclick = () => { dayInput.value = iso(new Date()); renderTimeline(); };
+dayInput.onchange = renderTimeline;
+
+/* ============================================================ cameras tab */
+function renderCameras() {
+  $("#cam-list").innerHTML = INFO.cameras.map(c => {
+    const cap = CAPTURE[c.capture] || CAPTURE.both;
+    const managed = c.source === "ha";
+    return `<div class="glass item">
+      <div class="thumb" style="background-image:url('${snapUrl(c)}')"></div>
+      <div class="meta"><div class="name">${esc(c.name)}</div>
+        <div class="tags"><span class="tag">${esc(TYPE[c.type] || c.type)}</span><span class="tag">${cap.ic} ${esc(cap.t)}</span>
+          ${c.capture !== "images" ? `<span class="tag">${esc((RECORD[c.record] || { t: "Keine Aufnahme" }).t)}</span>` : ""}
+          <span class="tag">Erkennung: ${esc((DETECT[c.detect] || { t: c.detect }).t)}</span>
+          <span class="tag">${(c.objects || []).map(o => LABELS[o] || o).join(", ")}</span></div>
+        ${managed ? "" : `<div class="faint" style="font-size:12.5px">In der App-Konfiguration eingetragen – dort ändern.</div>`}</div>
+      <div class="actions">${managed ? `<button class="btn small" data-edit="${esc(c.id)}">Bearbeiten</button>
+        <button class="btn small danger" data-remove="${esc(c.id)}">Entfernen</button>` : ""}</div></div>`;
+  }).join("") || `<div class="glass empty"><div class="icon">📷</div><b>Noch keine Kamera</b>
+    <button class="btn primary" data-action="wizard">Kamera hinzufügen</button></div>`;
+  $$("[data-edit]").forEach(b => b.onclick = () => editCamera(INFO.cameras.find(c => c.id === b.dataset.edit)));
+  $$("[data-remove]").forEach(b => b.onclick = () => removeCamera(INFO.cameras.find(c => c.id === b.dataset.remove)));
 }
-document.getElementById("tab-tl").onclick = () => tab(true);
-document.getElementById("tab-live").onclick = () => tab(false);
-load();
-setInterval(() => document.getElementById("view-tl").hidden ? load() : loadTimeline(), 15000);
+$("#conn-show").onclick = async () => {
+  const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn-show").hidden = true;
+};
+
+/* ============================================================ sheets */
+function openSheet(html, wide = false) {
+  const scrim = document.createElement("div"); scrim.className = "scrim";
+  scrim.innerHTML = `<div class="sheet${wide ? " wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
+  const close = () => { scrim.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = ev => { if (ev.key === "Escape") close(); };
+  scrim.addEventListener("click", ev => { if (ev.target === scrim || ev.target.closest("[data-close]")) close(); });
+  document.addEventListener("keydown", onKey);
+  $("#layer").append(scrim);
+  scrim.close = close;
+  return scrim;
+}
+
+/* settings block shared by wizard and editor */
+function settingsHtml(s) {
+  return `
+    <div class="group"><div class="label">Was soll ein Alarm speichern?</div>
+      <div class="choices" data-pick="capture">${Object.entries(CAPTURE).map(([k, v]) => `
+        <button type="button" class="choice${s.capture === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
+    <div class="group" data-when-video><div class="label">Wann aufnehmen?</div>
+      <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `
+        <button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
+    <div class="group"><div class="label">Wer erkennt Alarme?</div>
+      <div class="pills" data-pick="detect">${Object.entries(DETECT).map(([k, v]) => `<button type="button" class="${s.detect === k ? "on" : ""}" data-v="${k}" title="${esc(v.d)}">${v.t}</button>`).join("")}</div></div>
+    <div class="group"><div class="label">Alarm bei</div>
+      <div class="pills" data-multi="objects">${OBJECTS.map(o => `<button type="button" class="${s.objects.includes(o) ? "on" : ""}" data-v="${o}">${LABELS[o]}</button>`).join("")}</div></div>
+    <div class="group" data-when-motion><div class="label">Empfindlichkeit der Bewegungserkennung <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
+      <input class="range" type="range" min="1" max="100" value="${s.motion_sensitivity}" data-sens></div>`;
+}
+function bindSettings(root, s) {
+  const sync = () => {
+    $$("[data-when-video]", root).forEach(el => el.hidden = s.capture === "images");
+    $$("[data-when-motion]", root).forEach(el => el.hidden = !["motion", "both", "auto"].includes(s.detect));
+  };
+  $$("[data-pick]", root).forEach(group => $$("button", group).forEach(b => b.onclick = () => {
+    s[group.dataset.pick] = b.dataset.v; $$("button", group).forEach(x => x.classList.toggle("on", x === b)); sync();
+  }));
+  $$("[data-multi]", root).forEach(group => $$("button", group).forEach(b => b.onclick = () => {
+    b.classList.toggle("on"); s.objects = $$("button.on", group).map(x => x.dataset.v);
+  }));
+  const range = $("[data-sens]", root);
+  if (range) range.oninput = () => { s.motion_sensitivity = +range.value; $("[data-sens-val]", root).textContent = range.value; };
+  sync();
+}
+function settingsPayload(s) {
+  const out = { capture: s.capture, objects: s.objects.length ? s.objects.join(", ") : "person, vehicle", motion_sensitivity: s.motion_sensitivity };
+  if (s.capture !== "images") out.record = s.record;
+  if (s.detect !== "auto") out.detect = s.detect;
+  return out;
+}
+
+function editCamera(cam) {
+  const s = { capture: cam.capture || "both", record: RECORD[cam.record] ? cam.record : "events", detect: cam.detect,
+    objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
+  const sheet = openSheet(`<header><h3>${esc(cam.name)} bearbeiten</h3><button class="x" data-close>✕</button></header>
+    <div class="content">${settingsHtml(s)}</div>
+    <footer><button class="btn" data-close>Abbrechen</button><button class="btn primary" id="save">Speichern</button></footer>`);
+  bindSettings(sheet, s);
+  $("#save", sheet).onclick = async ev => {
+    ev.target.disabled = true;
+    try {
+      const body = settingsPayload(s);
+      await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body });
+      sheet.close(); toast("Gespeichert – die Kamera startet neu"); setTimeout(refresh, 2500);
+    } catch (err) { ev.target.disabled = false; toast("Speichern fehlgeschlagen: " + err.message); }
+  };
+}
+function removeCamera(cam) {
+  const sheet = openSheet(`<header><h3>${esc(cam.name)} entfernen?</h3><button class="x" data-close>✕</button></header>
+    <div class="content"><div class="muted">Alcedo nimmt diese Kamera nicht mehr auf. Vorhandene Ereignisse bleiben bis zum Ende der Aufbewahrungszeit.</div></div>
+    <footer><button class="btn" data-close>Abbrechen</button><button class="btn danger" id="rm">Entfernen</button></footer>`);
+  $("#rm", sheet).onclick = async () => {
+    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} entfernt`); setTimeout(refresh, 2000); }
+    catch (err) { toast("Entfernen fehlgeschlagen: " + err.message); }
+  };
+}
+
+/* ============================================================ wizard */
+function wizard() {
+  const w = { step: 0, name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [],
+    s: { capture: "both", record: "events", detect: "auto", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
+  const STEPS = 5;
+  const sheet = openSheet(`<header><h3 id="wz-title"></h3><button class="x" data-close>✕</button></header>
+    <div class="steps">${Array.from({ length: STEPS }, () => "<i></i>").join("")}</div>
+    <div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`);
+  const body = $("#wz-body", sheet), foot = $("#wz-foot", sheet), title = $("#wz-title", sheet);
+
+  function render() {
+    $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= w.step));
+    ({ 0: intro, 1: connect, 2: search, 3: result, 4: settings, 5: done })[w.step]();
+  }
+  function intro() {
+    title.textContent = "Kamera hinzufügen";
+    body.innerHTML = `
+      <div class="muted">Wie ist die Kamera eingebunden?</div>
+      <div class="choices">
+        <button class="choice on" data-src="manual"><span class="ic">✨</span><b>Neue Kamera</b><span>Adresse und Login eingeben – Alcedo erkennt den Typ selbst</span></button>
+        <button class="choice" data-src="ha"><span class="ic">🏠</span><b>Schon in Home Assistant</b><span>Reolink-Integration, Generische Kamera, ring-mqtt …</span></button>
+      </div>
+      <div class="note" id="ha-note" hidden>Kameras aus Home Assistant übernimmt die <b>Alcedo-NVR-Integration</b> – ohne Zugangsdaten erneut einzugeben:<br>
+        <b>Einstellungen → Geräte &amp; Dienste → Alcedo NVR → Konfigurieren → Kameras aus Home Assistant übernehmen</b>.
+        Neue Kameras meldet Home Assistant außerdem automatisch unter <i>Entdeckt</i>.</div>`;
+    let src = "manual";
+    $$("[data-src]", body).forEach(b => b.onclick = () => {
+      src = b.dataset.src; $$("[data-src]", body).forEach(x => x.classList.toggle("on", x === b));
+      $("#ha-note", body).hidden = src !== "ha"; $("#next", foot).hidden = src === "ha";
+    });
+    foot.innerHTML = `<button class="btn" data-close>Abbrechen</button><button class="btn primary" id="next">Weiter</button>`;
+    $("#next", foot).onclick = () => { w.step = 1; render(); };
+  }
+  function connect() {
+    title.textContent = "Wo ist die Kamera?";
+    body.innerHTML = `
+      ${w.error ? `<div class="note bad">${esc(w.error)}</div>` : ""}
+      <label class="field">Name<input id="f-name" placeholder="z. B. Einfahrt" value="${esc(w.name)}" autocomplete="off"></label>
+      <label class="field">Adresse<input id="f-addr" placeholder="192.168.1.20 oder rtsp://…" value="${esc(w.address)}" autocomplete="off" inputmode="url">
+        <small>IP-Adresse oder Hostname – steht in der App der Kamera oder in der Geräteliste deines Routers. Eine rtsp://-Adresse geht auch.</small></label>
+      <div class="two">
+        <label class="field">Benutzername<input id="f-user" value="${esc(w.username)}" autocomplete="off"></label>
+        <label class="field">Passwort<input id="f-pass" type="password" value="${esc(w.password)}" autocomplete="new-password"></label>
+      </div>
+      <div class="faint" style="font-size:12.5px">🔒 Das Passwort wird nur in dieser App gespeichert und nie angezeigt oder protokolliert.</div>`;
+    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera suchen</button>`;
+    const valid = () => { $("#next", foot).disabled = !($("#f-name", body).value.trim() && $("#f-addr", body).value.trim()); };
+    $$("input", body).forEach(i => i.oninput = valid); valid();
+    $("#f-name", body).focus();
+    $("#back", foot).onclick = () => { w.step = 0; render(); };
+    $("#next", foot).onclick = () => {
+      w.name = $("#f-name", body).value.trim(); w.address = $("#f-addr", body).value.trim();
+      w.username = $("#f-user", body).value.trim(); w.password = $("#f-pass", body).value;
+      w.error = ""; w.step = 2; render();
+    };
+    body.onkeydown = ev => { if (ev.key === "Enter" && !$("#next", foot).disabled) $("#next", foot).click(); };
+  }
+  async function search() {
+    title.textContent = "Kamera wird gesucht";
+    body.innerHTML = `<div class="scan"><div class="ring">📡</div><b>Alcedo prüft ${esc(w.address)}</b>
+      <div class="muted" id="scan-hint">Reolink · INSTAR · RTSP – das dauert meist nur ein paar Sekunden.</div></div>`;
+    foot.innerHTML = "";
+    const slow = setTimeout(() => { const h = $("#scan-hint", body); if (h) h.textContent = "Noch einen Moment – Alcedo probiert gängige Stream-Adressen durch …"; }, 9000);
+    try {
+      w.result = await api("ui/cameras/probe", { method: "POST", body: { address: w.address, username: w.username, password: w.password } });
+    } catch (err) {
+      w.result = { ok: false, reason: err.status === 400 ? "invalid" : "error", message: err.message };
+    } finally { clearTimeout(slow); }
+    const r = w.result;
+    if (r.ok) {
+      w.channels = Array.from({ length: r.type === "reolink" ? r.channels : 1 }, (_, i) => i);
+      w.s.record = r.type === "ring" ? "on_demand" : "events";
+      w.step = 3;
+    } else if (r.reason === "not_detected") {
+      w.step = 3;
+    } else {
+      w.error = { auth_failed: "Die Kamera hat die Anmeldung abgelehnt. Bitte Benutzername und Passwort prüfen.",
+        unreachable: "Unter dieser Adresse antwortet keine Kamera. Ist sie eingeschaltet und im selben Netzwerk?",
+        invalid: "Bitte eine IP-Adresse, einen Hostnamen oder eine rtsp://-Adresse eingeben." }[r.reason]
+        || "Die Suche ist fehlgeschlagen: " + (r.message || "unbekannter Fehler");
+      w.step = 1;
+    }
+    render();
+  }
+  function result() {
+    const r = w.result;
+    if (!r.ok) {   // answered, but no stream found
+      title.textContent = "Stream-Adresse benötigt";
+      body.innerHTML = `
+        <div class="note warn">Die Kamera unter <b>${esc(w.address)}</b> antwortet, aber Alcedo hat ihren Videostream nicht automatisch gefunden.</div>
+        <label class="field">RTSP-Adresse<input id="f-rtsp" placeholder="rtsp://${esc(w.address.replace(/^[a-z]+:\/\//, ""))}:554/…" autocomplete="off">
+          <small>Steht in der Anleitung oder App der Kamera (oft unter Netzwerk / RTSP / ONVIF). Login wird automatisch ergänzt.</small></label>
+        <div class="group"><div class="label">Typische Adressen</div><div class="pills">
+          ${["/stream1", "/Streaming/Channels/101", "/cam/realmonitor?channel=1&subtype=0", "/live"].map(p => `<button type="button" data-path="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>`;
+      $$("[data-path]", body).forEach(b => b.onclick = () => {
+        const host = w.address.replace(/^[a-z]+:\/\//i, "").split("/")[0];
+        $("#f-rtsp", body).value = `rtsp://${host.includes(":") ? host : host + ":554"}${b.dataset.path}`;
+      });
+      foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Erneut prüfen</button>`;
+      $("#back", foot).onclick = () => { w.step = 1; render(); };
+      $("#next", foot).onclick = () => {
+        const url = $("#f-rtsp", body).value.trim();
+        if (!/^rtsps?:\/\//i.test(url)) { toast("Die Adresse muss mit rtsp:// beginnen"); return; }
+        w.address = url; w.step = 2; render();
+      };
+      return;
+    }
+    title.textContent = "Kamera gefunden";
+    const kind = TYPE[r.type] || r.type, model = r.model && r.model !== kind ? r.model : "";
+    const multi = r.type === "reolink" && r.channels > 1;
+    body.innerHTML = `
+      <div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">${esc(kind)} ${esc(model)}</b>
+        <div class="muted">${esc(w.address.replace(/\/\/[^@/]*@/, "//"))}${multi ? ` · Rekorder mit ${r.channels} Kanälen` : ""}</div></div></div>
+      ${r.warning === "rtsp_unavailable" ? `<div class="note warn">⚠️ Die Kamera antwortet, liefert aber noch kein Video. Bitte in der Kamera bzw. Reolink-App unter
+        <b>Netzwerk → Server-Einstellungen</b> RTSP aktivieren. Hinzufügen kannst du sie trotzdem schon.</div>` : ""}
+      <label class="field">Name<input id="f-name" value="${esc(w.name)}"></label>
+      ${multi ? `<div class="group"><div class="label">Welche Kanäle? Jeder wird eine eigene Kamera.</div><div class="pills" id="chs">
+        ${Array.from({ length: r.channels }, (_, i) => `<button type="button" class="${w.channels.includes(i) ? "on" : ""}" data-ch="${i}">Kanal ${i + 1}</button>`).join("")}</div></div>` : ""}`;
+    $$("[data-ch]", body).forEach(b => b.onclick = () => { b.classList.toggle("on"); w.channels = $$("[data-ch].on", body).map(x => +x.dataset.ch); });
+    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Weiter</button>`;
+    $("#back", foot).onclick = () => { w.step = 1; render(); };
+    $("#next", foot).onclick = () => {
+      w.name = $("#f-name", body).value.trim() || w.name;
+      if (multi && !w.channels.length) { toast("Bitte mindestens einen Kanal wählen"); return; }
+      w.step = 4; render();
+    };
+  }
+  function settings() {
+    title.textContent = "Wie soll Alcedo arbeiten?";
+    body.innerHTML = settingsHtml(w.s);
+    bindSettings(body, w.s);
+    foot.innerHTML = `<button class="btn" id="back">Zurück</button><span class="spacer"></span><button class="btn primary" id="next">Kamera hinzufügen</button>`;
+    $("#back", foot).onclick = () => { w.step = 3; render(); };
+    $("#next", foot).onclick = async ev => {
+      ev.target.disabled = true;
+      const base = { ...w.result.camera, ...settingsPayload(w.s) };
+      const multi = w.result.type === "reolink" && w.result.channels > 1;
+      const cams = (multi ? w.channels : [0]).map(ch => {
+        const cam = { ...base, name: multi && w.channels.length > 1 ? `${w.name} Kanal ${ch + 1}` : w.name };
+        if (cam.type === "reolink") {
+          cam.channel = ch;
+          for (const key of ["rtsp_main", "rtsp_sub"]) if (cam[key]) cam[key] = cam[key].replace(/(Preview_)(\d{2})(_)/i, (_, a, __, c) => `${a}${String(ch + 1).padStart(2, "0")}${c}`);
+        }
+        return cam;
+      });
+      try {
+        const res = await api("ui/cameras", { method: "POST", body: { cameras: cams } });
+        w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500);
+      } catch (err) { ev.target.disabled = false; toast("Hinzufügen fehlgeschlagen: " + err.message); }
+    };
+  }
+  function done() {
+    title.textContent = "Fertig";
+    $$(".steps i", sheet).forEach(el => el.classList.add("on"));
+    body.innerHTML = `<div class="scan"><div class="ring" style="background:radial-gradient(circle,rgba(48,209,88,.3),transparent 65%)">✅</div>
+      <b>${esc(w.added.join(", ") || w.name)} ${w.added.length > 1 ? "werden" : "wird"} jetzt aufgenommen</b>
+      <div class="muted">Die Kameras starten in wenigen Sekunden. In Home Assistant erscheinen die neuen Entitäten automatisch.</div></div>`;
+    foot.innerHTML = `<button class="btn" id="again">Weitere Kamera</button><span class="spacer"></span><button class="btn primary" data-close>Fertig</button>`;
+    $("#again", foot).onclick = () => { sheet.close(); wizard(); };
+  }
+  render();
+}
+
+/* ============================================================ refresh loop */
+async function refresh() {
+  try {
+    await loadInfo();
+    if (VIEW === "home") { await loadEvents(12); renderHome(); }
+    else if (VIEW === "events") { await loadEvents(100); renderEvents(); }
+    else if (VIEW === "cameras") renderCameras();
+    else if (VIEW === "timeline") await renderTimeline();
+  } catch (err) { console.warn("refresh failed", err); }
+}
+refresh();
+setInterval(() => { if (!$("#layer").children.length) refresh(); }, 15000);
 </script>
 </body>
 </html>

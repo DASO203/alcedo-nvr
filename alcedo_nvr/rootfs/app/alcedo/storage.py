@@ -119,8 +119,9 @@ class Retention:
         return bool(events)
 
     async def _delete_event(self, event: dict) -> None:
-        for key in ("clip_path", "snapshot_path"):
-            if event.get(key):
-                await asyncio.to_thread(Path(event[key]).unlink, True)
+        paths = [event.get("clip_path"), event.get("snapshot_path"), *event.get("images", [])]
+        for path in paths:
+            if path:
+                await asyncio.to_thread(Path(path).unlink, True)
         await self._store.delete(event["id"])
         self.deleted_events += 1

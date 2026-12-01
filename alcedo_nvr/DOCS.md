@@ -34,6 +34,8 @@ Confirm under *Settings → Devices & services → Discovered*, or choose *Alced
 
 Cameras that are **not** in Home Assistant can be added with the guide of the integration (*Alcedo NVR → Configure → Add a camera manually*): enter name, address and login - the app recognises Reolink, INSTAR and other RTSP cameras itself and finds the stream path.
 
+The **web UI** (sidebar → Alcedo NVR) has the same guide (*Cameras → Add camera*) and lets you edit or remove these cameras. Per camera you choose **what an alarm keeps**: *video* (clip with pre-roll), *pictures* (up to 10 pictures, one per second - no permanent recording, saves storage and CPU) or *both*. In the app options the field is `capture: video|images|both`.
+
 You can mix all ways: cameras in the options below, cameras taken over from Home Assistant and cameras added with the guide.
 
 ## Camera configuration

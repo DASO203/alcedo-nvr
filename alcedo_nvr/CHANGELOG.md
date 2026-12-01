@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - 2026-12-01
+
+- **What an alarm keeps - per camera** (`capture`): *video* (clip with pre-roll), *images* (picture series: up to 10 pictures, one per second while the alarm lasts - no recorder runs, saves storage and CPU) or *both* (default). Exports (local / SFTP / FTP) follow the choice. New API `GET /api/events/{id}/images/{n}.jpg`; events carry `images` and `capture`.
+- **New web UI** in a dark glass design: overview with live tiles, timeline, event browser with clip player and picture gallery, camera management.
+- **Camera guide in the web UI**: add a camera with name, address and login - the app recognises Reolink (incl. recorders), INSTAR and RTSP cameras - then choose video / pictures / both, recording, detection and objects. Cameras added this way or from Home Assistant can be edited (`PATCH /api/cameras/{id}`) and removed in the UI.
+- Behaviour change: with the default *both* an alarm now keeps a picture series instead of a single snapshot (also in exports).
+
 ## 0.4.0 - 2026-12-01
 
 - **Camera recognition** for the guided "add a camera" of the integration: new API `POST /api/cameras/probe` (`address`, `username`, `password`). Recognises Reolink cameras and recorders (model, channels, H.264 / H.265 stream path) and INSTAR cameras via their HTTP API, otherwise tries common RTSP paths (Tapo, Hikvision, Dahua, ...) with ffprobe. Reports a missing RTSP stream (e.g. RTSP switched off in Reolink cameras), a wrong login or an unreachable camera. Only the given host is contacted; passwords are never logged.

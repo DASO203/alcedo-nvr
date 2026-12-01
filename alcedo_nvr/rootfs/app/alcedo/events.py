@@ -22,6 +22,8 @@ from .media import Recorder, build_clip, list_segments, scale_jpeg, select_segme
 _LOGGER = logging.getLogger(__name__)
 
 MAX_EVENT_SECONDS = 300
+SERIES_MAX = 10  # pictures per alarm (capture images / both)
+SERIES_INTERVAL = 1.0
 SnapshotFn = Callable[[CameraConfig], Awaitable[bytes]]
 Publisher = Callable[[dict[str, Any]], None]
 
@@ -40,6 +42,8 @@ class Event:
     verdict: dict[str, Any] | None = None
     snapshot: str | None = None
     clip: str | None = None
+    images: list[str] = field(default_factory=list)
+    capture: str = "both"
     exported: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -55,6 +59,8 @@ class Event:
             "verdict": self.verdict,
             "snapshot_path": self.snapshot,
             "clip_path": self.clip,
+            "images": self.images,
+            "capture": self.capture,
             "exported": self.exported,
         }
 
@@ -160,6 +166,18 @@ class EventStore:
             return await asyncio.to_thread(_q)
 
 
+def export_files(event: Event) -> list[str]:
+    """Files an alarm hands on (local / SFTP / pCloud), depending on the capture mode."""
+    files: list[str] = []
+    if event.capture != "images" and event.clip:
+        files.append(event.clip)
+    if event.capture != "video":
+        files.extend(event.images)
+    if not files and event.snapshot:
+        files.append(event.snapshot)  # nothing else was captured
+    return files
+
+
 class EventManager:
     """Creates and finishes events for all cameras."""
 
@@ -219,6 +237,7 @@ class EventManager:
             start=now,
             last_seen=now,
             labels={label},
+            capture=cam.capture,
         )
         self._active[camera_id] = event
         _LOGGER.info("Event %s started (%s: %s)", event.id, trigger, label)
@@ -236,7 +255,12 @@ class EventManager:
         await self._store.save(event)
         self._publish({"type": "event_start", "event": event.as_dict()})
         self._spawn(self._review(cam, event), f"review-{event.id}")
-        self._spawn(self._finish(cam, event), f"finish-{event.id}")
+        series = None
+        if cam.capture in ("images", "both"):
+            series = asyncio.create_task(self._series(cam, event), name=f"series-{event.id}")
+            self._tasks.add(series)
+            series.add_done_callback(self._tasks.discard)
+        self._spawn(self._finish(cam, event, series), f"finish-{event.id}")
 
     def _event_dir(self, event: Event) -> Path:
         return self.storage / "events" / event.camera / day_of(event.start)
@@ -275,7 +299,27 @@ class EventManager:
         await self._store.save(event)
         self._publish({"type": "event_verdict", "event": event.as_dict()})
 
-    async def _finish(self, cam: CameraConfig, event: Event) -> None:
+    async def _series(self, cam: CameraConfig, event: Event) -> None:
+        """Keep a short picture series while the event is active (max SERIES_MAX)."""
+        folder = self._event_dir(event)
+        await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        while len(event.images) < SERIES_MAX:
+            started = time.time()
+            try:
+                data = await self._snapshot(cam)
+            except Exception as err:
+                _LOGGER.debug("Series picture for %s failed: %s", event.id, type(err).__name__)
+            else:
+                target = folder / f"{event.id}_{len(event.images) + 1:02d}.jpg"
+                await asyncio.to_thread(target.write_bytes, data)
+                event.images.append(str(target))
+            if self._active.get(cam.id) is not event:
+                break  # event over
+            await asyncio.sleep(max(0.0, SERIES_INTERVAL - (time.time() - started)))
+
+    async def _finish(
+        self, cam: CameraConfig, event: Event, series: asyncio.Task | None = None
+    ) -> None:
         """Wait for the event to end, build the clip and export."""
         post = self._cfg.post_seconds
         while True:
@@ -303,9 +347,11 @@ class EventManager:
             target = self._event_dir(event) / f"{event.id}.mp4"
             if await build_clip(chosen, target):
                 event.clip = str(target)
+        if series is not None:
+            await asyncio.wait({series}, timeout=30)
         event.state = "done"
         if event.confirmed or not self._cfg.export.only_confirmed:
-            files = [Path(p) for p in (event.clip, event.snapshot) if p]
+            files = [Path(p) for p in export_files(event)]
             event.exported = await self._exporter.export(cam.id, day_of(event.start), files)
         await self._store.save(event)
         _LOGGER.info("Event %s finished (clip: %s)", event.id, bool(event.clip))

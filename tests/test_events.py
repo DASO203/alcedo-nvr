@@ -85,7 +85,10 @@ def test_confirmed_event_is_exported(tmp_path: Path):
     assert ev["verdict"]["description"] == "Person am Tor"
     assert ev["exported"] == {"local": "ok"}
     exported = list((tmp_path / "export" / "tor").rglob("*.jpg"))
-    assert len(exported) == 1 and exported[0].read_bytes() == JPEG
+    # capture "both" (default): picture series instead of a single snapshot
+    assert len(exported) == len(ev["images"]) >= 1
+    assert all(f.read_bytes() == JPEG for f in exported)
+    assert ev["capture"] == "both"
     assert reviewer.calls == 1
     types = [m["type"] for m in published]
     assert types[0] == "event_start" and "event_verdict" in types and types[-1] == "event_end"
@@ -96,3 +99,27 @@ def test_rejected_event_is_not_exported(tmp_path: Path):
     assert rows[0]["confirmed"] is False
     assert rows[0]["exported"] == {}
     assert not (tmp_path / "export").exists()
+
+
+def test_export_files_by_capture_mode():
+    from alcedo.events import Event, export_files
+
+    def ev(capture, clip="c.mp4", images=("1.jpg", "2.jpg"), snap="s.jpg"):
+        return Event(
+            id="x",
+            camera="c",
+            trigger="t",
+            start=0,
+            last_seen=0,
+            capture=capture,
+            clip=clip,
+            images=list(images),
+            snapshot=snap,
+        )
+
+    assert export_files(ev("video")) == ["c.mp4"]
+    assert export_files(ev("images")) == ["1.jpg", "2.jpg"]
+    assert export_files(ev("both")) == ["c.mp4", "1.jpg", "2.jpg"]
+    # nothing captured -> at least the snapshot
+    assert export_files(ev("video", clip=None)) == ["s.jpg"]
+    assert export_files(ev("images", images=())) == ["s.jpg"]

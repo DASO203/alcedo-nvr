@@ -85,6 +85,7 @@ class Api:
         r.add_get(f"{prefix}/events/{{event_id}}", self.event)
         r.add_get(f"{prefix}/events/{{event_id}}/snapshot.jpg", self.event_snapshot)
         r.add_get(f"{prefix}/events/{{event_id}}/clip.mp4", self.event_clip)
+        r.add_get(f"{prefix}/events/{{event_id}}/images/{{index}}.jpg", self.event_image)
         r.add_get(f"{prefix}/cameras/{{camera}}/snapshot.jpg", self.camera_snapshot)
         r.add_post(f"{prefix}/cameras/{{camera}}/detection", self.camera_detection)
         r.add_get(f"{prefix}/timeline", self.timeline)
@@ -93,10 +94,12 @@ class Api:
         r.add_get(f"{prefix}/timelapse/{{job}}/video.mp4", self.timelapse_video)
         r.add_get(f"{prefix}/cameras/{{camera}}/recording.mp4", self.recording)
         r.add_get(f"{prefix}/cameras", self.cameras_list)
+        # camera management: integration (API key) and web UI (HA ingress, admins)
+        r.add_post(f"{prefix}/cameras", self.cameras_add)
+        r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
+        r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
+        r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
         if prefix == "/api":
-            r.add_post(f"{prefix}/cameras", self.cameras_add)
-            r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
-            r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
 
@@ -165,6 +168,17 @@ class Api:
 
     async def event_clip(self, request: web.Request) -> web.StreamResponse:
         return self._file((await self._event(request)).get("clip_path"), "video/mp4")
+
+    async def event_image(self, request: web.Request) -> web.StreamResponse:
+        """Picture *index* (1..n) of the alarm's picture series."""
+        images = (await self._event(request)).get("images") or []
+        try:
+            index = int(request.match_info["index"])
+        except ValueError:
+            raise web.HTTPNotFound() from None
+        if not 1 <= index <= len(images):
+            raise web.HTTPNotFound()
+        return self._file(images[index - 1], "image/jpeg")
 
     async def camera_snapshot(self, request: web.Request) -> web.Response:
         cam = self._camera(request)
@@ -281,6 +295,26 @@ class Api:
             except ProbeError as err:
                 raise web.HTTPBadRequest(text=str(err)) from err
         return web.json_response(result)
+
+    async def camera_update(self, request: web.Request) -> web.Response:
+        """Body: any of record, capture, detect, objects, motion_sensitivity."""
+        cam = self._camera(request)
+        if cam.source != "ha":
+            raise web.HTTPConflict(
+                text="This camera is configured in the app options; change it there."
+            )
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("object required")
+            updated = await asyncio.to_thread(self.app.managed.update, cam.name, body)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        if updated is None:
+            raise web.HTTPNotFound()
+        _LOGGER.info("Camera %s changed: %s", cam.name, ", ".join(sorted(body)))
+        self.app.request_reload()
+        return web.json_response({"updated": cam.id, "restarting": True})
 
     async def camera_remove(self, request: web.Request) -> web.Response:
         cam = self._camera(request)

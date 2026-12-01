@@ -44,6 +44,7 @@ class CameraConfig:
     rtsp_sub: str = ""
     snapshot_url: str = ""
     record: str = "events"  # events | continuous | on_demand | off
+    capture: str = "both"  # video | images | both (what an alarm keeps)
     detect: str = "camera"  # camera | motion | both | off
     objects: tuple[str, ...] = ("person", "vehicle")
     motion_sensitivity: int = 50
@@ -121,8 +122,10 @@ class CameraConfig:
             "type": self.type,
             "host": self.host,
             "record": self.record,
+            "capture": self.capture,
             "detect": self.detect,
             "objects": list(self.objects),
+            "motion_sensitivity": self.motion_sensitivity,
             "enabled": self.enabled,
         }
 
@@ -169,6 +172,9 @@ class AppConfig:
     log_level: str
 
 
+CAPTURE_MODES = ("video", "images", "both")
+
+
 def parse_objects(value: str | None) -> tuple[str, ...]:
     """Parse "person, vehicle" into a validated tuple."""
     if not value:
@@ -203,6 +209,10 @@ def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = N
             n += 1
         used.add(cam_id)
         cam_type = raw.get("type", "generic")
+        capture = raw.get("capture") if raw.get("capture") in CAPTURE_MODES else "both"
+        record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
+        if capture == "images":
+            record = "off"  # pictures only: no video recorder at all
         cameras.append(
             CameraConfig(
                 id=cam_id,
@@ -217,7 +227,8 @@ def parse_options(data: dict[str, Any], managed: list[dict[str, Any]] | None = N
                 rtsp_main=raw.get("rtsp_main") or "",
                 rtsp_sub=raw.get("rtsp_sub") or "",
                 snapshot_url=raw.get("snapshot_url") or "",
-                record=raw.get("record") or ("on_demand" if cam_type == "ring" else "events"),
+                record=record,
+                capture=capture,
                 detect=raw.get("detect") or _default_detect(cam_type),
                 objects=parse_objects(raw.get("objects")),
                 motion_sensitivity=int(raw.get("motion_sensitivity") or 50),

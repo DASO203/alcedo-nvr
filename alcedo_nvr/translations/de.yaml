@@ -4,7 +4,8 @@ configuration:
     description: >-
       Liste der Kameras. Felder: name, type (reolink/instar/generic), host, username, password,
       optional: channel (Reolink-NVR), use_https, rtsp_main, rtsp_sub, snapshot_url,
-      record (events/continuous/off), detect (camera/motion/both/off),
+      record (events/continuous/off), capture (video/images/both - was ein Alarm speichert),
+      detect (camera/motion/both/off),
       objects (person, vehicle, animal, motion), motion_sensitivity (1-100), enabled.
   storage_path:
     name: Speicherordner

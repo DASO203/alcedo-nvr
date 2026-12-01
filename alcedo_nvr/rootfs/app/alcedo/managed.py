@@ -22,6 +22,8 @@ MAX_CAMERAS = 64
 TYPES = ("reolink", "instar", "ring", "generic")
 RECORD = ("events", "continuous", "on_demand", "off")
 DETECT = ("camera", "motion", "both", "off")
+CAPTURE = ("video", "images", "both")
+EDITABLE = ("record", "capture", "detect", "objects", "motion_sensitivity")
 _HOST = re.compile(r"^[A-Za-z0-9.\-:\[\]]{1,253}$")
 
 
@@ -94,6 +96,7 @@ def validate_camera(raw: Any) -> dict[str, Any]:
             DETECT,
             {"reolink": "camera", "instar": "camera", "ring": "off"}.get(cam_type, "motion"),
         ),
+        "capture": _choice(raw, "capture", CAPTURE, "both"),
         "objects": ", ".join(
             o
             for o in re.split(r"[,\s]+", str(raw.get("objects") or "person, vehicle"))
@@ -161,6 +164,20 @@ class ManagedCameras:
         if added:
             self._save(cams + added)
         return added
+
+    def update(self, name: str, changes: dict[str, Any]) -> dict[str, Any] | None:
+        """Change the settings of one camera (only EDITABLE keys). None if unknown."""
+        cams = self.load()
+        for index, cam in enumerate(cams):
+            if cam["name"] != name:
+                continue
+            merged = {**cam, **{k: v for k, v in changes.items() if k in EDITABLE}}
+            if isinstance(merged.get("objects"), list):
+                merged["objects"] = ", ".join(str(o) for o in merged["objects"])
+            cams[index] = validate_camera(merged)
+            self._save(cams)
+            return cams[index]
+        return None
 
     def remove(self, name: str) -> bool:
         cams = self.load()
