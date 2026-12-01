@@ -87,6 +87,9 @@ class FakeApp:
     def request_reload(self, delay: float = 1.0) -> None:
         self.reloads += 1
 
+    async def _announce(self) -> None:
+        self.announced = getattr(self, "announced", 0) + 1
+
     def refresh(self) -> None:
         self.cfg = parse_options(
             {"cameras": [{"name": "Alt", "rtsp_main": "rtsp://a/1"}]}, self.managed.load()
@@ -105,6 +108,11 @@ def test_camera_api(tmp_path: Path) -> None:
         try:
             h = {"Authorization": "Bearer k"}
             assert (await client.post("/api/cameras", json={"cameras": [RING]})).status == 401
+            await asyncio.sleep(0)  # wrong key: Alcedo announces itself again (self-healing)
+            assert app.announced == 1 and api.connection_status() == "wrong_key"
+            assert (await client.post("/api/cameras", json={"cameras": []})).status == 401
+            await asyncio.sleep(0)
+            assert app.announced == 1  # at most once a minute
             r = await client.post("/api/cameras", json={"cameras": [RING]}, headers=h)
             assert r.status == 200 and (await r.json())["added"] == ["Haustür"]
             assert app.reloads == 1

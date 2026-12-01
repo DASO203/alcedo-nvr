@@ -939,6 +939,8 @@ function cameraWizard() {
       const fresh = data.updated && data.updated >= started - 1;
       const known = new Set(w.offers.map(o => o.key));
       w.offersUpdated = data.updated;
+      w.status = data.status || (data.connected ? "connected" : "waiting");
+      w.waited = (w.waited || 0) + 1;
       w.offers = data.cameras;
       w.keys = [...w.keys.filter(k => w.offers.some(o => o.key === k)), ...w.offers.filter(o => !known.has(o.key)).map(o => o.key)];
       if (!data.connected) { renderOffers(false, false); polling = setTimeout(load, 4000); return; }
@@ -951,8 +953,17 @@ function cameraWizard() {
     const list = $("#ha-list", body), next = $("#next", foot);
     if (!list) return;
     if (!connected || (!w.offers.length && !final)) {
-      list.innerHTML = `<div class="scan" style="padding:10px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div>
-        <span class="muted small">${connected ? "Looking for cameras in Home Assistant …" : "Connecting to Home Assistant … your cameras appear here by themselves."}</span></div>`;
+      const spin = text => `<div class="scan" style="padding:10px 0"><div class="ring" style="width:64px;height:64px"><img src="logo.png" alt="" style="width:36px"></div>
+        <span class="muted small">${text}</span></div>`;
+      if (connected) list.innerHTML = spin("Looking for cameras in Home Assistant …");
+      else if (w.status === "wrong_key") list.innerHTML = spin("Home Assistant still uses an old key for Alcedo. Alcedo has just sent the new one – this fixes itself within a minute.");
+      else if ((w.waited || 0) < 3) list.innerHTML = spin("Connecting to Home Assistant …");
+      else {
+        list.innerHTML = `<div class="note"><b>Home Assistant has not connected to Alcedo yet.</b><br>
+          <span class="small">Alcedo has announced itself again. Confirm the <b>Alcedo NVR</b> integration once in Home Assistant – afterwards your cameras appear here by themselves.</span>
+          <div style="margin-top:10px"><a class="btn primary s" href="/config/integrations/dashboard/add?domain=alcedo_nvr" target="_top">Connect Home Assistant</a></div></div>
+          ${spin("Waiting for Home Assistant …")}`;
+      }
       next.hidden = true; return;
     }
     if (!w.offers.length) {

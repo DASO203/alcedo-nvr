@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3 - 2026-12-01
+
+- **Connection to Home Assistant repairs itself**: when the integration uses an old API key (e.g. after the app was reinstalled) or does not connect, Alcedo announces itself to Home Assistant again and the integration updates host and key by itself.
+- "Add camera" explains what is going on instead of waiting forever: old key (fixing itself), or not connected yet - with a button that opens the Alcedo NVR integration setup in Home Assistant.
+- Requests with a wrong API key are logged as a warning.
+
 ## 0.7.2 - 2026-12-01
 
 - **Camera type no longer needed in the app options**: name plus host and login, or an RTSP address, is enough. Alcedo recognises Reolink, INSTAR, Ring and other RTSP cameras by itself (from the RTSP address, or by asking the camera once at start - the result is kept in `/data/settings.json`). `type` stays optional for the rare case the recognition guesses wrong.

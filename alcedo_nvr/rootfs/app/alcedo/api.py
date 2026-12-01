@@ -47,6 +47,10 @@ class Api:
         self._runners: list[web.AppRunner] = []
         self._probe_lock = asyncio.Lock()
         self._ptz_caps: dict[str, tuple[float, dict[str, Any]]] = {}
+        # connection to the Home Assistant integration (for the UI and self-healing)
+        self.last_api_ok = 0.0  # last request with the right API key
+        self.last_reject = 0.0  # last request with a wrong / missing API key
+        self._last_announce = 0.0
 
     # --------------------------------------------------------------- push
 
@@ -125,8 +129,43 @@ class Api:
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
 
+    def reannounce(self, reason: str) -> None:
+        """Tell Home Assistant again where Alcedo is and which key it uses (max. once a minute).
+
+        The integration then updates its stored host / key by itself - e.g. after
+        the app was reinstalled and created a new API key.
+        """
+        now = time.time()
+        if now - self._last_announce < 60:
+            return
+        self._last_announce = now
+        _LOGGER.info("Announcing Alcedo to Home Assistant again (%s)", reason)
+        task = asyncio.create_task(self.app._announce())
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+
+    def connection_status(self) -> str:
+        """connected | wrong_key | waiting (for the web UI)."""
+        if self._sockets:
+            return "connected"
+        if time.time() - self.last_reject < 180:
+            return "wrong_key"
+        return "waiting"
+
     @web.middleware
     async def _token_middleware(self, request: web.Request, handler: Handler) -> web.StreamResponse:
+        if request.path.startswith("/api/hook/"):
+            pass  # camera alarm hooks: counted neither way
+        elif _token_ok(request, self.app.api_key):
+            self.last_api_ok = time.time()
+        else:
+            self.last_reject = time.time()
+            _LOGGER.warning(
+                "Request from %s with a wrong API key - Home Assistant probably still uses "
+                "an old key, announcing the current one",
+                request.remote,
+            )
+            self.reannounce("wrong API key")
         if not _token_ok(request, self.app.api_key):
             _LOGGER.debug("Rejected %s from %s (token)", request.path, request.remote)
             raise web.HTTPUnauthorized()
@@ -569,9 +608,14 @@ class Api:
         connected = bool(self._sockets)
         if request.query.get("scan") == "1" and connected and self.app.offers.should_request_scan():
             self.publish({"type": "scan_request"})
+        status = self.connection_status()
+        if status != "connected" and request.query.get("scan") == "1":
+            self.reannounce("web UI is waiting for Home Assistant")
         return web.json_response(
             {
                 "connected": connected,
+                "status": status,
+                "last_contact": self.last_api_ok or None,
                 "updated": self.app.offers.updated,
                 "cameras": self.app.offers.public(),
             }
