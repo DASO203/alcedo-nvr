@@ -121,6 +121,7 @@ class Api:
         r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
+        r.add_get(f"{prefix}/cameras/{{camera}}/live.ws", self.camera_live_ws)
         r.add_get(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_info)
         r.add_post(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_command)
         r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
@@ -195,8 +196,7 @@ class Api:
 
     # --------------------------------------------------------------- live / PTZ
 
-    async def camera_live(self, request: web.Request) -> web.StreamResponse:
-        """MJPEG live view (with the privacy masks that apply right now)."""
+    def _live_source(self, request: web.Request) -> tuple[Any, str, int]:
         cam = self._camera(request)
         if cam.type == "ring" and self.app.events.active(cam.id) is None:
             raise web.HTTPConflict(text="Ring: live view only during an event (saves battery)")
@@ -207,7 +207,19 @@ class Api:
             width = max(320, min(1920, int(request.query.get("width", 1280))))
         except ValueError:
             width = 1280
+        return cam, url, width
+
+    async def camera_live(self, request: web.Request) -> web.StreamResponse:
+        """MJPEG live view (with the privacy masks that apply right now)."""
+        cam, url, width = self._live_source(request)
         return await self.app.live.respond(
+            request, url, lambda: self.app.active_masks(cam.id), width
+        )
+
+    async def camera_live_ws(self, request: web.Request) -> web.StreamResponse:
+        """Live view as WebSocket (one JPEG per message) - works through HA ingress."""
+        cam, url, width = self._live_source(request)
+        return await self.app.live.websocket(
             request, url, lambda: self.app.active_masks(cam.id), width
         )
 

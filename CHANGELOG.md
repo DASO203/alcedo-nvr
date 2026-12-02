@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.4 - 2026-12-01
+
+- **Live view fixed in the web UI**: the picture comes over a WebSocket now (one JPEG per message). Home Assistant's ingress drops the boundary of an MJPEG stream, so the live view stayed black. Until the first live frame arrives the current still picture is shown. The MJPEG endpoint stays for the integration.
+- ffmpeg errors of the live view are logged (they were silently dropped).
+- *Connection for the integration* (Settings) explains when the values are needed.
+
 ## 0.7.3 - 2026-12-01
 
 - **Connection to Home Assistant repairs itself**: when the integration uses an old API key (e.g. after the app was reinstalled) or does not connect, Alcedo announces itself to Home Assistant again and the integration updates host and key by itself.

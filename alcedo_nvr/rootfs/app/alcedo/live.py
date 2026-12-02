@@ -1,20 +1,26 @@
-"""Live view as MJPEG (multipart/x-mixed-replace) - works in every browser and in
-Home Assistant, also through ingress.
+"""Live view: JPEG frames from ffmpeg, served two ways.
+
+* **WebSocket** (``live.ws``) for the web UI. Home Assistant's ingress proxy
+  passes WebSockets through unchanged, while it drops the ``boundary``
+  parameter of a ``multipart/x-mixed-replace`` response - an MJPEG stream
+  through ingress therefore stays black.
+* **MJPEG** (``live.mjpeg``) for the integration, which talks to the app
+  directly (no ingress).
 
 ffmpeg decodes the sub stream, applies the privacy masks that are active right
 now and encodes a few JPEG frames per second. When the masks change (the
-camera was turned), ffmpeg is restarted inside the same HTTP response, so the
-picture continues seamlessly with the new masks.
+camera was turned), ffmpeg is restarted and the picture continues with the
+new masks.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 import contextlib
 import logging
 
-from aiohttp import web
+from aiohttp import WSMsgType, web
 
 from .masks import Mask, drawbox_filter
 from .media import FFMPEG, ffmpeg_redacted
@@ -23,7 +29,31 @@ _LOGGER = logging.getLogger(__name__)
 BOUNDARY = "alcedoframe"
 MAX_STREAMS = 8
 FPS = 6
-CHUNK = 64 * 1024
+MAX_FRAME = 8 * 1024 * 1024
+
+
+async def read_mpjpeg_frame(stream: asyncio.StreamReader) -> bytes | None:
+    """Next JPEG of an ffmpeg ``mpjpeg`` stream (None at the end).
+
+    Each part: ``--boundary``, headers incl. ``Content-length``, empty line,
+    the JPEG bytes.
+    """
+    length: int | None = None
+    while True:
+        line = await stream.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            if length is not None:
+                break
+            continue
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length":
+            length = int(value.strip())
+            if not 0 < length <= MAX_FRAME:
+                raise ValueError("invalid frame length")
+    return await stream.readexactly(length)
 
 
 class LiveStreams:
@@ -61,6 +91,49 @@ class LiveStreams:
             "pipe:1",
         ]
 
+    async def frames(
+        self, url: str, masks: Callable[[], tuple[Mask, ...]], width: int
+    ) -> AsyncIterator[bytes]:
+        """JPEG frames until the consumer stops (restarts ffmpeg when masks change)."""
+        failures = 0
+        while failures < 5:
+            current = masks()
+            args = self.args(url, current, width)
+            _LOGGER.debug("Live stream: %s", ffmpeg_redacted(args))
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            assert proc.stdout is not None and proc.stderr is not None
+            sent = False
+            try:
+                while True:
+                    try:
+                        frame = await asyncio.wait_for(read_mpjpeg_frame(proc.stdout), 15)
+                    except (TimeoutError, ValueError, asyncio.IncompleteReadError):
+                        frame = None
+                    if frame is None:
+                        break
+                    sent = True
+                    yield frame
+                    if {m.id for m in masks()} != {m.id for m in current}:
+                        break  # camera turned: restart with the new masks
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                with contextlib.suppress(ProcessLookupError):
+                    await proc.wait()
+                if not sent:
+                    err = (await proc.stderr.read()).decode(errors="replace").strip()
+                    last = err.splitlines()[-1] if err else "no picture"
+                    _LOGGER.warning("Live view: %s", ffmpeg_redacted([last]))
+            failures = 0 if sent else failures + 1
+            if not sent:
+                await asyncio.sleep(2)
+
+    def _slot(self) -> None:
+        if self._slots.locked():
+            raise web.HTTPServiceUnavailable(text="too many live streams")
+
     async def respond(
         self,
         request: web.Request,
@@ -68,63 +141,67 @@ class LiveStreams:
         masks: Callable[[], tuple[Mask, ...]],
         width: int = 1280,
     ) -> web.StreamResponse:
-        """Stream until the viewer goes away. ``masks()`` returns the active masks."""
-        if self._slots.locked():
-            raise web.HTTPServiceUnavailable(text="too many live streams")
+        """MJPEG over HTTP (integration / direct access)."""
+        self._slot()
         async with self._slots:
             self.running += 1
             response = web.StreamResponse(
                 headers={
                     "Content-Type": f"multipart/x-mixed-replace;boundary={BOUNDARY}",
                     "Cache-Control": "no-store",
-                    "X-Accel-Buffering": "no",
                 }
             )
             await response.prepare(request)
+            frames = self.frames(url, masks, width)
             try:
-                await self._pump(response, url, masks, width)
+                async for frame in frames:
+                    await response.write(
+                        f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\n"
+                        f"Content-Length: {len(frame)}\r\n\r\n".encode()
+                        + frame
+                        + b"\r\n"
+                    )
             except (ConnectionResetError, asyncio.CancelledError):
                 pass
             finally:
+                await frames.aclose()
                 self.running -= 1
             return response
 
-    async def _pump(
+    async def websocket(
         self,
-        response: web.StreamResponse,
+        request: web.Request,
         url: str,
         masks: Callable[[], tuple[Mask, ...]],
-        width: int,
-    ) -> None:
-        failures = 0
-        while failures < 5:
-            current = masks()
-            args = self.args(url, current, width)
-            _LOGGER.debug("Live stream: %s", ffmpeg_redacted(args))
-            proc = await asyncio.create_subprocess_exec(
-                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-            )
-            assert proc.stdout is not None
-            sent = False
+        width: int = 1280,
+    ) -> web.WebSocketResponse:
+        """One binary WebSocket message per JPEG frame (web UI through ingress)."""
+        self._slot()
+        async with self._slots:
+            self.running += 1
+            ws = web.WebSocketResponse(heartbeat=30)
+            await ws.prepare(request)
+
+            async def _reader() -> None:
+                async for msg in ws:  # the client only closes
+                    if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
+                        break
+
+            reader = asyncio.create_task(_reader())
+            frames = self.frames(url, masks, width)
             try:
-                while True:
-                    try:
-                        chunk = await asyncio.wait_for(proc.stdout.read(CHUNK), 1.0)
-                    except TimeoutError:
-                        chunk = None
-                    if {m.id for m in masks()} != {m.id for m in current}:
-                        break  # camera turned: restart with the new masks
-                    if chunk is None:
-                        continue
-                    if not chunk:
-                        break  # ffmpeg ended
-                    await response.write(chunk)
-                    sent = True
+                async for frame in frames:
+                    if ws.closed or reader.done():
+                        break
+                    await ws.send_bytes(frame)
+            except (ConnectionResetError, asyncio.CancelledError):
+                pass
             finally:
-                if proc.returncode is None:
-                    proc.kill()
-                with contextlib.suppress(ProcessLookupError):
-                    await proc.wait()
-            failures = 0 if sent else failures + 1
-            if not sent:
-                await asyncio.sleep(2)
+                await frames.aclose()
+                reader.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await reader
+                if not ws.closed:
+                    await ws.close()
+                self.running -= 1
+            return ws

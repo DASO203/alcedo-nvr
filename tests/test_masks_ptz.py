@@ -393,3 +393,79 @@ def test_camera_type_is_optional(tmp_path):
     assert cam.rtsp_main == "rtsp://x/Preview_01_main"
     with pytest.raises(ValueError):
         store.set_detected("Hof", {"type": "nest"})
+
+
+def test_mpjpeg_parser_and_live_websocket(tmp_path):
+    import asyncio
+
+    from aiohttp import WSMsgType, web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from alcedo import live as live_mod
+    from alcedo.api import Api
+
+    jpeg1, jpeg2 = b"\xff\xd8one\xff\xd9", b"\xff\xd8two!\xff\xd9"
+
+    async def parse() -> list:
+        reader = asyncio.StreamReader()
+        for part in (jpeg1, jpeg2):
+            reader.feed_data(
+                b"--alcedoframe\r\nContent-type: image/jpeg\r\nContent-length: %d\r\n\r\n"
+                % len(part)
+                + part
+                + b"\r\n"
+            )
+        reader.feed_eof()
+        return [
+            await live_mod.read_mpjpeg_frame(reader),
+            await live_mod.read_mpjpeg_frame(reader),
+            await live_mod.read_mpjpeg_frame(reader),
+        ]
+
+    assert asyncio.run(parse()) == [jpeg1, jpeg2, None]
+
+    class FakeLive(live_mod.LiveStreams):
+        async def frames(self, url, masks, width):
+            self.seen = (url, width)
+            for frame in (jpeg1, jpeg2):
+                yield frame
+            await asyncio.sleep(10)  # stream keeps running until the client leaves
+
+    class App:
+        api_key = "k"
+
+        def __init__(self) -> None:
+            self.cfg = parse_options(
+                {
+                    "cameras": [
+                        {"name": "Tor", "rtsp_main": "rtsp://h/main", "rtsp_sub": "rtsp://h/sub"}
+                    ]
+                }
+            )
+            self.cameras = {c.id: c for c in self.cfg.cameras}
+            self.live = FakeLive()
+
+        def active_masks(self, cam_id):
+            return ()
+
+    async def run() -> None:
+        app = App()
+        api = Api(app)
+        web_app = web.Application()
+        api._routes(web_app, "/ui")
+        client = TestClient(TestServer(web_app))
+        await client.start_server()
+        try:
+            ws = await client.ws_connect("/ui/cameras/tor/live.ws?width=960")
+            first = await ws.receive(timeout=5)
+            second = await ws.receive(timeout=5)
+            assert first.type == WSMsgType.BINARY and first.data == jpeg1 and second.data == jpeg2
+            assert app.live.seen == ("rtsp://h/sub", 960)
+            await ws.close()
+            await asyncio.sleep(0.1)
+            assert app.live.running == 0  # stream stopped when the viewer left
+            assert (await client.get("/ui/cameras/unknown/live.ws")).status == 404
+        finally:
+            await client.close()
+
+    asyncio.run(run())
