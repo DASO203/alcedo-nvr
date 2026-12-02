@@ -58,6 +58,53 @@ async def main(url: str) -> None:
             await asyncio.sleep(5)
         print(f"ready after {time.time() - started:.0f} s", flush=True)
 
+        # raw answers (diagnostics): with and without the JSON schema
+        import base64
+
+        b64 = base64.b64encode(picture()).decode()
+        from alcedo.llm import VERDICT_SCHEMA
+
+        for fmt in (
+            {"type": "json_schema", "json_schema": {"name": "verdict", "schema": VERDICT_SCHEMA}},
+            None,
+        ):
+            payload = {
+                "model": "alcedo-ai",
+                "temperature": 0,
+                "max_tokens": 300,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": 'Describe the picture. Answer ONLY with JSON: {"alarm": true|false, "confidence": 0.0-1.0, "objects": [], "description": "one sentence"}',
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                            },
+                        ],
+                    }
+                ],
+            }
+            if fmt:
+                payload["response_format"] = fmt
+            t0 = time.time()
+            async with session.post(f"{url}/v1/chat/completions", json=payload) as r:
+                data = await r.json(content_type=None)
+            choice = (data.get("choices") or [{}])[0]
+            print(
+                "raw",
+                "schema" if fmt else "plain",
+                r.status,
+                f"{time.time() - t0:.1f}s",
+                choice.get("finish_reason"),
+                repr((choice.get("message") or {}).get("content"))[:400],
+                json.dumps(data.get("error"))[:300] if data.get("error") else "",
+                flush=True,
+            )
+
         cfg = LlmConfig(
             enabled=True,
             provider="openai",
