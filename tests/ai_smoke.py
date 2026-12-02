@@ -78,7 +78,9 @@ async def main(url: str) -> None:
                         "content": [
                             {
                                 "type": "text",
-                                "text": 'Describe the picture. Answer ONLY with JSON: {"alarm": true|false, "confidence": 0.0-1.0, "objects": [], "description": "one sentence"}',
+                                "text": "Describe the picture. Answer ONLY with JSON "
+                                '{"alarm": bool, "confidence": 0-1, "objects": [], '
+                                '"description": "one sentence"}',
                             },
                             {
                                 "type": "image_url",
