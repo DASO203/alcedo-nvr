@@ -143,8 +143,9 @@ def test_parse_verdict():
 
 
 def test_remote_dir():
-    assert remote_dir("/alcedo", "einfahrt", "2026-11-25") == "/alcedo/einfahrt/2026-11-25"
-    assert remote_dir("../../etc", "c", "d") == "/etc/c/d"
+    assert remote_dir("/alcedo") == "/alcedo"
+    assert remote_dir("../../etc/x") == "/etc/x"
+    assert remote_dir("") == "/"
 
 
 def test_ring_defaults_and_on_demand_segments():

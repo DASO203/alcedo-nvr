@@ -1,8 +1,10 @@
 """Export of finished events: local folder and/or FTP / FTPS / SFTP push.
 
-The local export folder is the hand-over point for the pCloud Sync
-integration: add it as watch folder there (or let the Alcedo NVR integration
-call pCloud Sync directly).
+All pictures and videos of all cameras go into one folder (no sub folders);
+their names carry the local date, time and camera
+("2026-12-02_08-27-38_Einfahrt.mp4"). The local export folder is the
+hand-over point for the pCloud Sync integration: add it as watch folder there
+(or let the Alcedo NVR integration call pCloud Sync directly).
 """
 
 from __future__ import annotations
@@ -22,10 +24,10 @@ _LOGGER = logging.getLogger(__name__)
 KNOWN_HOSTS = Path("/data/sftp_known_hosts")
 
 
-def remote_dir(base: str, camera_id: str, day: str) -> str:
-    """Remote target folder: <base>/<camera>/<YYYY-MM-DD>."""
+def remote_dir(base: str) -> str:
+    """Remote target folder (all files of all cameras together)."""
     parts = [p for p in PurePosixPath(base).parts if p not in ("/", "..", ".")]
-    return "/" + "/".join([*parts, camera_id, day])
+    return "/" + "/".join(parts)
 
 
 class Exporter:
@@ -43,13 +45,13 @@ class Exporter:
             return results
         if self._cfg.local:
             try:
-                target = Path(self._cfg.local_path) / camera_id / day
+                target = Path(self._cfg.local_path)  # one folder for everything
                 await asyncio.to_thread(self._copy_local, files, target)
                 results["local"] = "ok"
             except OSError as err:
                 results["local"] = str(err)
         if self._cfg.remote and self._cfg.host:
-            folder = remote_dir(self._cfg.path, camera_id, day)
+            folder = remote_dir(self._cfg.path)
             try:
                 if self._cfg.protocol == "sftp":
                     await self._sftp(files, folder)

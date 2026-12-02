@@ -37,7 +37,7 @@ def picture() -> bytes:
     return buf.getvalue()
 
 
-async def main(url: str) -> None:
+async def main(url: str, model: str) -> None:
     async with aiohttp.ClientSession() as session:
         started, last = time.time(), None
         while True:
@@ -125,7 +125,14 @@ async def main(url: str) -> None:
             raise SystemExit(f"review failed: {verdict.error}")
         if not verdict.description:
             raise SystemExit("the model returned no description")
+        echo = verdict.description.lower().strip(" .") in ("one short sentence", "one sentence")
+        if echo:
+            print(
+                f"WARNING: model '{model}' copied the placeholder instead of describing", flush=True
+            )
+            if model == "standard":
+                raise SystemExit("the standard model did not describe the picture")
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    asyncio.run(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "small"))

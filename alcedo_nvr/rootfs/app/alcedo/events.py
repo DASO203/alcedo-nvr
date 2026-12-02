@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import json
 import logging
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import time
@@ -63,6 +64,24 @@ class Event:
             "capture": self.capture,
             "exported": self.exported,
         }
+
+
+_UNSAFE_NAME = re.compile(r"[^\w\-]+")
+
+
+def file_stem(ts: float, camera_name: str) -> str:
+    """Readable file name: local date and time + camera ("2026-12-02_08-27-38_Einfahrt")."""
+    stamp = datetime.fromtimestamp(ts).strftime("%Y-%m-%d_%H-%M-%S")
+    name = _UNSAFE_NAME.sub("-", camera_name.strip()).strip("-") or "camera"
+    return f"{stamp}_{name}"
+
+
+def unique_path(folder: Path, stem: str, ext: str) -> Path:
+    """``folder/stem.ext`` or ``stem_2.ext`` ... if it exists already (blocking)."""
+    path, n = folder / f"{stem}{ext}", 2
+    while path.exists():
+        path, n = folder / f"{stem}_{n}{ext}", n + 1
+    return path
 
 
 def day_of(ts: float) -> str:
@@ -280,8 +299,11 @@ class EventManager:
             except Exception as err:
                 _LOGGER.warning("Snapshot for %s failed: %s", event.id, type(err).__name__)
         if frames:
-            target = self._event_dir(event) / f"{event.id}.jpg"
-            await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
+            folder = self._event_dir(event)
+            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+            target = await asyncio.to_thread(
+                unique_path, folder, file_stem(event.start, cam.name), ".jpg"
+            )
             await asyncio.to_thread(target.write_bytes, frames[0])
             event.snapshot = str(target)
         if self._reviewer.enabled and frames:
@@ -313,7 +335,10 @@ class EventManager:
             except Exception as err:
                 _LOGGER.debug("Series picture for %s failed: %s", event.id, type(err).__name__)
             else:
-                target = folder / f"{event.id}_{len(event.images) + 1:02d}.jpg"
+                # every picture carries the time it was taken
+                target = await asyncio.to_thread(
+                    unique_path, folder, file_stem(started, cam.name), ".jpg"
+                )
                 await asyncio.to_thread(target.write_bytes, data)
                 event.images.append(str(target))
             if self._active.get(cam.id) is not event:
@@ -347,7 +372,11 @@ class EventManager:
                 event.end + post,
                 include_last=cam.record == "on_demand",
             )
-            target = self._event_dir(event) / f"{event.id}.mp4"
+            folder = self._event_dir(event)
+            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+            target = await asyncio.to_thread(
+                unique_path, folder, file_stem(event.start, cam.name), ".mp4"
+            )
             if await build_clip(chosen, target):
                 event.clip = str(target)
         if series is not None:

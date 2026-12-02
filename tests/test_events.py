@@ -84,9 +84,18 @@ def test_confirmed_event_is_exported(tmp_path: Path):
     assert ev["labels"] == ["motion", "person"]
     assert ev["verdict"]["description"] == "Person am Tor"
     assert ev["exported"] == {"local": "ok"}
-    exported = list((tmp_path / "export" / "tor").rglob("*.jpg"))
+    export = tmp_path / "export"
+    assert not [p for p in export.iterdir() if p.is_dir()]  # one folder, no sub folders
+    exported = sorted(export.glob("*.jpg"))
     # capture "both" (default): picture series instead of a single snapshot
     assert len(exported) == len(ev["images"]) >= 1
+    # readable names: local date + time + camera
+    import re
+
+    assert all(
+        re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_Tor(_\d+)?\.jpg", f.name)
+        for f in exported
+    )
     assert all(f.read_bytes() == JPEG for f in exported)
     assert ev["capture"] == "both"
     assert reviewer.calls == 1

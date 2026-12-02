@@ -157,7 +157,7 @@ Open a camera in the web UI: live picture (MJPEG, a few frames per second from t
 | `retention_days` | 7 | events and continuous recordings |
 | `max_storage_percent` | 85 | above: oldest recordings first, then oldest events are deleted |
 | `export_only_confirmed` | true | |
-| `export_local` / `export_local_path` | true / `/media/alcedo/export` | hand-over folder (e.g. pCloud Sync watch folder) |
+| `export_local` / `export_local_path` | true / `/media/alcedo/export` | hand-over folder (e.g. pCloud Sync watch folder). All files of all cameras land directly in this folder, named `2026-12-02_08-27-38_Einfahrt.mp4` / `.jpg` (local time). |
 | `export_remote` | false | `remote_protocol`: `sftp` (recommended), `ftps`, `ftp` (unencrypted) |
 | `remote_host_key` | – | pin the SFTP host key; empty = trust on first use (stored in `/data/sftp_known_hosts`) |
 

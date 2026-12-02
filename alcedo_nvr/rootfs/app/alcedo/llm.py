@@ -33,19 +33,24 @@ VERDICT_SCHEMA = {
 }
 
 SYSTEM_PROMPT = {
+    # No example values: small models copy them instead of looking at the picture.
     "de": (
-        "Du prüfst Alarme einer Überwachungskamera. Du bekommst {n} Bild(er) "
-        "der Kamera '{camera}', ausgelöst durch '{trigger}'. Regeln des Nutzers: {rules}\n"
-        'Antworte NUR mit JSON: {{"alarm": true|false, "confidence": 0.0-1.0, '
-        '"objects": [erkannte Objekte], "description": "ein kurzer Satz auf Deutsch"}}. '
-        "alarm=true nur, wenn die Regeln einen Alarm verlangen."
+        "Du prüfst Alarme einer Überwachungskamera. Du bekommst {n} Bild(er) der Kamera "
+        "'{camera}', ausgelöst durch '{trigger}'. Regeln des Nutzers: {rules}\n"
+        "Schau dir das Bild genau an und antworte als JSON mit diesen Feldern: "
+        "description = was auf dem Bild tatsächlich passiert, in einem kurzen deutschen Satz; "
+        "objects = Liste der Dinge, die du siehst (z. B. Person, Auto, Katze); "
+        "alarm = true nur, wenn die Regeln des Nutzers einen Alarm verlangen, sonst false; "
+        "confidence = wie sicher du dir bist, von 0 bis 1."
     ),
     "en": (
         "You review alarms of a security camera. You get {n} image(s) of camera "
         "'{camera}', triggered by '{trigger}'. User rules: {rules}\n"
-        'Answer ONLY with JSON: {{"alarm": true|false, "confidence": 0.0-1.0, '
-        '"objects": [detected objects], "description": "one short sentence"}}. '
-        "alarm=true only if the rules require an alarm."
+        "Look at the picture carefully and answer as JSON with these fields: "
+        "description = what is actually happening in the picture, one short sentence; "
+        "objects = list of the things you see (e.g. person, car, cat); "
+        "alarm = true only if the user rules require an alarm, otherwise false; "
+        "confidence = how sure you are, from 0 to 1."
     ),
 }
 
@@ -119,7 +124,7 @@ class LlmReviewer:
                     "model": self._cfg.model,
                     "stream": False,
                     "format": VERDICT_SCHEMA,
-                    "options": {"temperature": 0},
+                    "options": {"temperature": 0, "num_predict": 300},
                     "messages": [{"role": "user", "content": prompt, "images": b64}],
                 }
                 async with self._session.post(
@@ -136,6 +141,7 @@ class LlmReviewer:
                 payload = {
                     "model": self._cfg.model,
                     "temperature": 0,
+                    "max_tokens": 300,  # a verdict is short; stops runaway answers
                     "messages": [{"role": "user", "content": content}],
                     # structured output: llama.cpp (Alcedo AI), LM Studio, vLLM ... answer
                     # with exactly this JSON; servers without support get the plain request

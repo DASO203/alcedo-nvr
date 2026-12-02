@@ -48,9 +48,13 @@ jobs:
           docker inspect --format '{{json .Config.Healthcheck}}' alcedo-test
 
   ai:
-    name: Alcedo AI build + end-to-end review
+    name: Alcedo AI build + end-to-end review (${{ matrix.model }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [small, standard]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -63,12 +67,12 @@ jobs:
       - name: Start with the small model
         run: |
           mkdir -p ai-data
-          echo '{"model": "small", "threads": 0}' > ai-data/options.json
+          echo '{"model": "${{ matrix.model }}", "threads": 0}' > ai-data/options.json
           docker run -d --name alcedo-ai -p 8080:8080 -v "$PWD/ai-data:/data" alcedo-ai
       - name: Review a picture with Alcedo's reviewer
         run: |
           pip install pillow -r alcedo_nvr/requirements.txt
-          python tests/ai_smoke.py http://127.0.0.1:8080
+          python tests/ai_smoke.py http://127.0.0.1:8080 ${{ matrix.model }}
       - name: Logs
         if: always()
         run: docker logs alcedo-ai 2>&1 | tail -60
