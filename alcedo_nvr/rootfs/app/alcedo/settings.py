@@ -144,6 +144,8 @@ def validate_camera_settings(raw: Any) -> dict[str, Any]:
         out["mask_unknown"] = raw["mask_unknown"]
     if "mask_recordings" in raw:
         out["mask_recordings"] = bool(raw["mask_recordings"])
+    if "wired" in raw:
+        out["wired"] = bool(raw["wired"])
     return out
 
 
@@ -160,6 +162,20 @@ def validate_detected(raw: Any) -> dict[str, Any]:
     return out
 
 
+def validate_order(raw: Any) -> list[str]:
+    """Camera ids in display order."""
+    if not isinstance(raw, list) or len(raw) > 128:
+        raise ValueError("order: list of camera ids")
+    out: list[str] = []
+    for item in raw:
+        cam_id = str(item)
+        if not re.match(r"^[a-z0-9_]{1,64}$", cam_id):
+            raise ValueError("order: invalid camera id")
+        if cam_id not in out:
+            out.append(cam_id)
+    return out
+
+
 class Settings:
     """Read / change /data/settings.json (written atomically, app-only)."""
 
@@ -170,10 +186,12 @@ class Settings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"llm": {}, "cameras": {}, "detected": {}}
+            return {"llm": {}, "cameras": {}, "detected": {}, "order": []}
         if not isinstance(data, dict):
-            return {"llm": {}, "cameras": {}, "detected": {}}
-        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}}
+            return {"llm": {}, "cameras": {}, "detected": {}, "order": []}
+        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}, "order": []}
+        with contextlib.suppress(ValueError):
+            out["order"] = validate_order(data.get("order") or [])
         for name, raw in (data.get("detected") or {}).items():
             with contextlib.suppress(ValueError):
                 out["detected"][str(name)] = validate_detected(raw)
@@ -196,6 +214,12 @@ class Settings:
         data = self.load()
         data["detected"][name] = validate_detected(found)
         self._save(data)
+
+    def set_order(self, order: Any) -> list[str]:
+        data = self.load()
+        data["order"] = validate_order(order)
+        self._save(data)
+        return data["order"]
 
     def update_llm(self, changes: dict[str, Any]) -> dict[str, Any]:
         data = self.load()

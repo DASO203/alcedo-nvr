@@ -87,6 +87,9 @@ class FakeApp:
     def request_reload(self, delay: float = 1.0) -> None:
         self.reloads += 1
 
+    def sorted_cameras(self):
+        return list(self.cfg.cameras)
+
     async def _announce(self) -> None:
         self.announced = getattr(self, "announced", 0) + 1
 

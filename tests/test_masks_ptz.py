@@ -102,7 +102,7 @@ def test_validate_llm():
 
 def test_settings_roundtrip_and_parse(tmp_path):
     store = Settings(tmp_path / "settings.json")
-    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}}
+    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}, "order": []}
     store.update_llm({"enabled": True, "url": "http://ai:11434", "model": "gemma3:4b"})
     store.update_camera(
         "einfahrt",
@@ -551,3 +551,34 @@ def test_builtin_ai_companion(monkeypatch):
             await server.close()
 
     asyncio.run(run())
+
+
+def test_order_and_wired_ring(tmp_path):
+    store = Settings(tmp_path / "settings.json")
+    assert store.set_order(["hof", "tor", "hof"]) == ["hof", "tor"]
+    with pytest.raises(ValueError):
+        store.set_order(["../x"])
+    store.update_camera("klingel", {"wired": True})
+    opts = {
+        "cameras": [
+            {"name": "Tor", "rtsp_main": "rtsp://h/1"},
+            {"name": "Klingel", "rtsp_main": "rtsp://ring:8554/a_live"},
+            {"name": "Akku", "rtsp_main": "rtsp://ring:8554/b_live"},
+        ]
+    }
+    cfg = parse_options(opts, [], store.load())
+    _tor, klingel, akku = cfg.cameras
+    # wired Ring: always live, own motion detection, normal recording
+    assert klingel.type == "ring" and klingel.wired and not klingel.battery_saving
+    assert klingel.record == "events" and klingel.detect == "motion"
+    # battery Ring keeps the battery saving
+    assert akku.battery_saving and akku.record == "on_demand" and akku.detect == "off"
+
+    from alcedo.__main__ import AlcedoApp
+
+    class Fake:
+        sorted_cameras = AlcedoApp.sorted_cameras
+
+    fake = Fake()
+    fake.cfg, fake.order = cfg, ["akku", "tor"]
+    assert [c.id for c in fake.sorted_cameras()] == ["akku", "tor", "klingel"]

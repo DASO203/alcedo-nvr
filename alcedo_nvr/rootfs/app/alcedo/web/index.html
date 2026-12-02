@@ -318,6 +318,13 @@
   .banner { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 16px; border-color: rgba(40, 190, 230, .35);
     background: linear-gradient(135deg, rgba(18, 110, 200, .28), rgba(40, 190, 230, .12)); }
   .banner .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .arrange-on .tile { cursor: grab; outline: 2px dashed rgba(40, 190, 230, .55); outline-offset: -2px; }
+  .arrange-on .tile:hover { transform: none; }
+  .arrange-on .tile.dragging { opacity: .4; }
+  .tile .arr { position: absolute; inset: 0; display: none; align-items: center; justify-content: space-between; padding: 0 12px; z-index: 2; }
+  .arrange-on .tile .arr { display: flex; }
+  .tile .arr button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(2, 8, 16, .7); color: #fff; display: grid; place-items: center;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); z-index: 99; padding: 12px 18px; border-radius: 16px;
     background: rgba(16, 32, 54, .92); border: 1px solid var(--stroke-hi); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
     font-size: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, .55); animation: rise .3s ease; max-width: calc(100vw - 32px); }
@@ -348,7 +355,7 @@
 
 <div class="bar">
   <div class="brand"><img src="logo.png" alt=""><div class="word"><b>Alcedo</b><span>NVR</span></div></div>
-  <div class="status"><span class="chip" id="chip-disk">…</span><span class="chip" id="chip-ai">…</span></div>
+  <div class="status"><span class="chip" id="chip-ver">…</span><span class="chip" id="chip-disk">…</span><span class="chip" id="chip-ai">…</span></div>
   <nav class="tabs" id="tabs">
     <button data-view="live" class="on"><svg class="i"><use href="#i-live"/></svg>Live</button>
     <button data-view="events"><svg class="i"><use href="#i-bell"/></svg>Events</button>
@@ -363,6 +370,7 @@
       <div class="toolbar">
         <div class="seg" id="live-mode"><button data-m="snap" class="on">Still</button><button data-m="live">Live</button></div>
         <button class="btn icon" id="wall-btn" title="Live wall in full screen"><svg class="i"><use href="#i-grid"/></svg></button>
+        <button class="btn" id="arrange-btn" title="Arrange cameras"><svg class="i"><use href="#i-move"/></svg><span>Arrange</span></button>
         <button class="btn primary" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Camera</button>
       </div></div>
     <div id="ha-banner"></div>
@@ -478,6 +486,7 @@ async function loadInfo() {
   const used = INFO.storage.used_percent;
   const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
   $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Storage ${used ?? "?"} %`;
+  $("#chip-ver").textContent = `v${INFO.version}`;
   $("#chip-ai").innerHTML = INFO.llm.enabled ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>AI ${esc(INFO.llm.model)}` : `<span class="dot"></span>AI off`;
   $("#about").textContent = `Alcedo NVR ${INFO.version} · local, no cloud`;
 }
@@ -521,12 +530,15 @@ function tileHtml(c, live) {
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
       ${(c.masks_active || []).length ? `<span class="badge mask">${icon("mask")} ${c.masks_active.length}</span>` : ""}
       <span style="flex:1"></span><span class="badge"><span class="dot ${online}"></span>${cap.ic}</span></div>
+    <div class="arr"><button data-move="-1" aria-label="Move left">${icon("left")}</button><button data-move="1" aria-label="Move right">${icon("right")}</button></div>
     <div class="bottom"><span class="name">${esc(c.name)}</span>
       <span class="stats"><span><b>${c.today.confirmed}</b> alarm${c.today.confirmed === 1 ? "" : "s"}</span><span><b>${c.today.events}</b> event${c.today.events === 1 ? "" : "s"}</span></span></div>
   </article>`;
 }
+let ARRANGE = false;
 function renderLive() {
   const cams = INFO.cameras;
+  if (ARRANGE) return;  // do not rebuild the grid while the user arranges it
   $("#live-sub").textContent = cams.length ? `${cams.length} camera${cams.length > 1 ? "s" : ""} · ${cams.reduce((n, c) => n + c.today.confirmed, 0)} alarm(s) today` : "";
   $$("#live-mode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "live") === LIVE));
   const grid = $("#live-grid");
@@ -537,7 +549,7 @@ function renderLive() {
     grid.innerHTML = cams.map(c => tileHtml(c, LIVE)).join("") || `<div class="glass empty" style="grid-column:1/-1"><img src="logo.png" alt="">
       <b style="font-size:18px">Welcome to Alcedo</b><span class="muted">Add your first camera – Alcedo recognises type and stream by itself, or takes it over from Home Assistant.</span>
       <button class="btn primary" data-action="add-camera">${icon("plus")}Add your first camera</button></div>`;
-    $$(".tile", grid).forEach(t => { t.onclick = () => cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); });
+    $$(".tile", grid).forEach(t => { t.onclick = ev => { if (ARRANGE) return; cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); }; });
     startLive(grid);
   } else {
     $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }); });
@@ -548,6 +560,45 @@ function renderLive() {
 }
 $$("#live-mode button").forEach(b => { b.onclick = () => { LIVE = b.dataset.m === "live"; store.set("live", LIVE); renderLive(); }; });
 $("#wall-btn").onclick = () => liveWall();
+
+/* ---- arrange cameras: drag & drop (desktop) or the arrows on each tile (phones) */
+function setArrange(on) {
+  const grid = $("#live-grid"), btn = $("#arrange-btn");
+  ARRANGE = on;
+  grid.classList.toggle("arrange-on", on);
+  btn.classList.toggle("primary", on);
+  $("span", btn).textContent = on ? "Done" : "Arrange";
+  $$(".tile", grid).forEach(t => {
+    t.draggable = on;
+    t.ondragstart = ev => { t.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", t.dataset.cam); };
+    t.ondragend = () => t.classList.remove("dragging");
+    t.ondragover = ev => {
+      if (!ARRANGE) return;
+      ev.preventDefault();
+      const dragged = $(".tile.dragging", grid);
+      if (!dragged || dragged === t) return;
+      const r = t.getBoundingClientRect(), after = ev.clientX > r.left + r.width / 2;
+      grid.insertBefore(dragged, after ? t.nextSibling : t);
+    };
+  });
+  $$("[data-move]", grid).forEach(b => { b.onclick = ev => {
+    ev.stopPropagation();
+    const t = b.closest(".tile"), dir = +b.dataset.move;
+    const other = dir < 0 ? t.previousElementSibling : t.nextElementSibling;
+    if (other && other.classList.contains("tile")) grid.insertBefore(t, dir < 0 ? other : other.nextSibling);
+  }; });
+}
+$("#arrange-btn").onclick = async () => {
+  if (!ARRANGE) { if (VIEW !== "live") show("live"); setArrange(true); toast("Drag the cameras into the order you like – then press Done"); return; }
+  const order = $$("#live-grid .tile").map(t => t.dataset.cam);
+  setArrange(false);
+  try {
+    await api("ui/cameras/order", { method: "POST", body: { order } });
+    toast("Order saved – also used in Home Assistant (timeline card)");
+  } catch (err) { toast("Saving the order failed: " + err.message); }
+  $("#live-grid").dataset.sig = "";
+  refresh();
+};
 
 let OFFERS = [];
 async function loadOffers() { try { OFFERS = (await api("ui/cameras/offers")).cameras || []; } catch { OFFERS = []; } }
@@ -725,7 +776,7 @@ async function liveTab(cam, body, sheet) {
   const showMasks = n => { mb.hidden = !n; mb.innerHTML = `${icon("mask")} ${n} privacy zone${n === 1 ? "" : "s"} active`; };
   showMasks((ptz.masks_active || cam.masks_active || []).length);
   side.innerHTML = `
-    ${cam.live ? "" : `<div class="note small">Ring cameras show live video only during an event – this saves the battery and keeps Ring's own motion detection working.</div>`}
+    ${cam.live ? "" : `<div class="note small">This Ring camera runs on battery, so it shows live video only during an event. Is it wired? Switch on <b>Wired</b> in its settings – then it is live at any time.</div>`}
     ${ptz.supported ? `<div class="group"><div class="label">Pan &amp; tilt</div>
       <div class="pad">${["up_left", "up", "up_right", "left", "", "right", "down_left", "down", "down_right"].map(d => d
         ? `<button data-dir="${d}" class="${DIAG[d] !== undefined ? "diag" : ""}" style="--r:${DIAG[d] || 0}deg" aria-label="${d}">${icon(DIAG[d] !== undefined ? "up" : d)}</button>`
@@ -773,6 +824,9 @@ async function settingsTab(cam, body, sheet) {
       <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
         <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>
+      ${cam.type === "ring" ? `<div class="row"><div class="ico blue">⚡</div><div class="grow"><b>Wired (always on)</b>
+        <span class="muted small">Mains powered Ring: live picture at any time, Alcedo's own motion detection and normal recording. Off = battery saving (stream only during events).</span></div>
+        <label class="switch"><input type="checkbox" id="wired" ${extra.wired ? "checked" : ""}><span></span></label></div>` : ""}
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div></div>
@@ -785,7 +839,16 @@ async function settingsTab(cam, body, sheet) {
     ev.currentTarget.disabled = true;
     try {
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: settingsPayload(s) });
-      if (ptzMode !== (extra.ptz || "auto")) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: { ptz: ptzMode } });
+      const extraChanges = {};
+      if (ptzMode !== (extra.ptz || "auto")) extraChanges.ptz = ptzMode;
+      const wiredBox = $("#wired", body);
+      if (wiredBox && wiredBox.checked !== !!extra.wired) {
+        extraChanges.wired = wiredBox.checked;
+        // switching power mode: matching recording / detection for cameras added via Alcedo
+        if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: wiredBox.checked
+          ? { record: "events", detect: "motion" } : { record: "on_demand", detect: "off" } });
+      }
+      if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
       sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);
     } catch (err) { $("#save", body).disabled = false; toast("Saving failed: " + err.message); }
   };
@@ -1322,7 +1385,7 @@ async function aiGuide() {
     });
   }
   const bst = await api("ui/ai/builtin").catch(() => ({}));
-  a.builtinAvailable = !!bst.available;
+  a.builtinAvailable = bst.available !== false;  // hidden only outside Home Assistant
   const usingBuiltin = !!(bst.url && cfg.url === bst.url);
   a.choice = usingBuiltin || (a.builtinAvailable && !cfg.url) ? "builtin" : "yes";
   if (usingBuiltin) { a.builtin = true; go(6); } else go(cfg.url && cfg.model ? 1 : 0);

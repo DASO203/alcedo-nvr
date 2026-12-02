@@ -89,6 +89,7 @@ class AlcedoApp:
         self.pulls = pulls or PullJobs()  # survives camera restarts
         self.offers = offers or Offers()  # cameras found in Home Assistant
         self.builtin = builtin or BuiltinAI()  # the "Alcedo AI" companion app
+        self.order: list[str] = self.settings.load()["order"]  # display order
         self.live = LiveStreams()
         self.ptz: dict[str, PtzController] = {}
         self.trackers: dict[str, OrientationTracker] = {}
@@ -129,7 +130,7 @@ class AlcedoApp:
         stream is therefore only used while an event is active; otherwise the
         last image is returned.
         """
-        if cam.type == "ring" and not cam.snapshot_url and self.events.active(cam.id) is None:
+        if cam.battery_saving and not cam.snapshot_url and self.events.active(cam.id) is None:
             if cam.id in self.last_images:
                 return self.last_images[cam.id]
             raise LookupError("Ring: no image until the first event (stream stays closed)")
@@ -141,6 +142,12 @@ class AlcedoApp:
             data = await mask_jpeg(data, masks)
         self.last_images[cam.id] = data
         return data
+
+    def sorted_cameras(self) -> list[CameraConfig]:
+        """Cameras in the order the user arranged them (new cameras at the end)."""
+        rank = {cam_id: i for i, cam_id in enumerate(self.order)}
+        cams = list(self.cfg.cameras)
+        return sorted(cams, key=lambda c: (rank.get(c.id, len(rank)), cams.index(c)))
 
     def active_masks(self, cam_id: str) -> tuple[Mask, ...]:
         tracker = self.trackers.get(cam_id)
@@ -213,7 +220,7 @@ class AlcedoApp:
             raise ValueError("range must be between 0 and 31 days")
         events = await self.store.between(start, end)
         cams = []
-        for cam in self.cfg.cameras:
+        for cam in self.sorted_cameras():
             segments = await asyncio.to_thread(list_segments, self.events.segments_dir(cam.id))
             cams.append(
                 {
@@ -261,7 +268,7 @@ class AlcedoApp:
         stats = await self.store.stats_since(today)
         storage = Path(self.cfg.storage_path)
         cams = []
-        for cam in self.cfg.cameras:
+        for cam in self.sorted_cameras():
             poller = next(
                 (w for w in self._workers if isinstance(w, ReolinkPoller) and w._cam.id == cam.id),
                 None,
@@ -284,7 +291,7 @@ class AlcedoApp:
                     "orientation": None
                     if pos is None
                     else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
-                    "live": cam.type != "ring" or active is not None,
+                    "live": not cam.battery_saving or active is not None,
                 }
             )
         return {

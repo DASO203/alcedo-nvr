@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 - 2026-12-02
+
+- **Arrange cameras**: *Arrange* on the live page - drag the tiles (or use the arrows on phones), *Done* saves. The order is used everywhere Alcedo lists cameras, also in the timeline card in Home Assistant.
+- **Wired Ring cameras**: switch on *Wired (always on)* in the camera settings - live picture at any time (also when the dashboard is opened), Alcedo's own motion detection and normal recording instead of battery saving.
+- The web UI is no longer cached by the browser (after an update the new UI shows up right away) and shows the app version in the top bar.
+- "Alcedo AI (built-in)" is only hidden outside Home Assistant, not when its status cannot be read.
+
 ## 0.8.0 - 2026-12-02
 
 - **Alcedo AI (built-in)**: the AI guide offers a local AI without installing Ollama or anything else. One click installs, configures and starts the new **Alcedo AI** companion app from the same repository (llama.cpp + the vision model Qwen2.5-VL 3B, needs 8 GB RAM), with progress for installation, model download and loading. Then rules, test and save as usual.

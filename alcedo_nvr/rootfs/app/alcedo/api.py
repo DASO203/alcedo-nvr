@@ -83,6 +83,7 @@ class Api:
         ui.router.add_get("/ui/ai/pull", self.ai_pull_status)
         ui.router.add_post("/ui/ai/test", self.ai_test)
         ui.router.add_post("/ui/ai/save", self.ai_save)
+        ui.router.add_post("/ui/cameras/order", self.cameras_order)
         ui.router.add_get("/ui/ai/builtin", self.ai_builtin_status)
         ui.router.add_post("/ui/ai/builtin", self.ai_builtin_start)
         self._routes(ui, "/ui")
@@ -191,7 +192,8 @@ class Api:
         return cam
 
     async def index(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(WEB_DIR / "index.html")
+        # no-cache: after an update the browser must not keep showing the old UI
+        return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     async def logo(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(WEB_DIR / "logo.png", headers={"Cache-Control": "max-age=86400"})
@@ -200,7 +202,7 @@ class Api:
 
     def _live_source(self, request: web.Request) -> tuple[Any, str, int]:
         cam = self._camera(request)
-        if cam.type == "ring" and self.app.events.active(cam.id) is None:
+        if cam.battery_saving and self.app.events.active(cam.id) is None:
             raise web.HTTPConflict(text="Ring: live view only during an event (saves battery)")
         url = cam.sub_url or cam.main_url
         if not url:
@@ -297,6 +299,7 @@ class Api:
                 "ptz": cam.ptz,
                 "mask_unknown": cam.mask_unknown,
                 "mask_recordings": cam.mask_recordings,
+                "wired": cam.wired,
                 "masks": cam.public_dict()["masks"],
             }
         )
@@ -412,6 +415,17 @@ class Api:
                 "confirmed": reviewer.is_confirmed(verdict) and not verdict.error,
             }
         )
+
+    async def cameras_order(self, request: web.Request) -> web.Response:
+        """Body: {"order": [camera ids]} - display order (no restart needed)."""
+        body = await self._body(request)
+        try:
+            order = await asyncio.to_thread(self.app.settings.set_order, body.get("order"))
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        self.app.order = order
+        self.publish({"type": "camera_order", "order": order})
+        return web.json_response({"order": order})
 
     async def ai_builtin_status(self, request: web.Request) -> web.Response:
         """State of the built-in AI (companion app): installed, running, download progress."""
@@ -572,7 +586,7 @@ class Api:
         return web.json_response({"main": cam.main_url, "sub": cam.sub_url})
 
     async def cameras_list(self, request: web.Request) -> web.Response:
-        return web.json_response([c.public_dict() for c in self.app.cfg.cameras])
+        return web.json_response([c.public_dict() for c in self.app.sorted_cameras()])
 
     async def cameras_add(self, request: web.Request) -> web.Response:
         """Body: {"cameras": [{name, type, host, ..., ha_entity}]} (from Home Assistant).

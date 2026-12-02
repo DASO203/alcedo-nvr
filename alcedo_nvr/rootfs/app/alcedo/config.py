@@ -57,6 +57,7 @@ class CameraConfig:
     masks: tuple[Mask, ...] = ()  # privacy masks (settings.json)
     mask_unknown: str = "apply"  # bound masks while the orientation is unknown
     mask_recordings: bool = True  # also black out recordings (re-encodes)
+    wired: bool = False  # Ring: mains powered -> no battery saving (settings.json)
 
     # ------------------------------------------------------------ stream urls
 
@@ -95,6 +96,11 @@ class CameraConfig:
         scheme = "https" if self.use_https else "http"
         port = f":{self.port}" if self.port else ""
         return f"{scheme}://{self.host}{port}"
+
+    @property
+    def battery_saving(self) -> bool:
+        """Ring on battery: open the stream only during events."""
+        return self.type == "ring" and not self.wired
 
     @property
     def uses_camera_events(self) -> bool:
@@ -139,6 +145,7 @@ class CameraConfig:
             ],
             "mask_unknown": self.mask_unknown,
             "mask_recordings": self.mask_recordings,
+            "wired": self.wired,
             "enabled": self.enabled,
         }
 
@@ -278,7 +285,9 @@ def parse_options(
         cam_type = raw.get("type", "generic")
         extra = extras.get(cam_id, {})
         capture = raw.get("capture") if raw.get("capture") in CAPTURE_MODES else "both"
-        record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
+        wired = bool(extra.get("wired"))
+        battery = cam_type == "ring" and not wired
+        record = raw.get("record") or ("on_demand" if battery else "events")
         if capture == "images":
             record = "off"  # pictures only: no video recorder at all
         cameras.append(
@@ -297,7 +306,8 @@ def parse_options(
                 snapshot_url=raw.get("snapshot_url") or "",
                 record=record,
                 capture=capture,
-                detect=raw.get("detect") or _default_detect(cam_type),
+                detect=raw.get("detect")
+                or ("motion" if cam_type == "ring" and wired else _default_detect(cam_type)),
                 objects=parse_objects(raw.get("objects")),
                 motion_sensitivity=int(raw.get("motion_sensitivity") or 50),
                 enabled=bool(raw.get("enabled", True)),
@@ -307,6 +317,7 @@ def parse_options(
                 masks=tuple(Mask.from_dict(m) for m in extra.get("masks", [])),
                 mask_unknown=extra.get("mask_unknown", "apply"),
                 mask_recordings=bool(extra.get("mask_recordings", True)),
+                wired=wired,
             )
         )
     return AppConfig(
