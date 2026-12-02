@@ -137,12 +137,14 @@ class LlmReviewer:
                     "model": self._cfg.model,
                     "temperature": 0,
                     "messages": [{"role": "user", "content": content}],
+                    # structured output: llama.cpp (Alcedo AI), LM Studio, vLLM ... answer
+                    # with exactly this JSON; servers without support get the plain request
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {"name": "verdict", "schema": VERDICT_SCHEMA},
+                    },
                 }
-                async with self._session.post(
-                    f"{self._cfg.url}/v1/chat/completions", json=payload, timeout=timeout
-                ) as resp:
-                    resp.raise_for_status()
-                    text = (await resp.json())["choices"][0]["message"]["content"]
+                text = await self._openai(payload, timeout)
             data = parse_verdict(text)
             self.last_error = None
             self.reviews += 1
@@ -161,6 +163,15 @@ class LlmReviewer:
                 seconds=round(time.monotonic() - started, 1),
                 error=self.last_error,
             )
+
+    async def _openai(self, payload: dict[str, Any], timeout: aiohttp.ClientTimeout) -> str:
+        url = f"{self._cfg.url}/v1/chat/completions"
+        async with self._session.post(url, json=payload, timeout=timeout) as resp:
+            if resp.status in (400, 422) and "response_format" in payload:
+                retry = {k: v for k, v in payload.items() if k != "response_format"}
+                return await self._openai(retry, timeout)
+            resp.raise_for_status()
+            return (await resp.json())["choices"][0]["message"]["content"]
 
     def is_confirmed(self, verdict: Verdict) -> bool:
         """An alarm counts as confirmed if the model says so with enough confidence.
