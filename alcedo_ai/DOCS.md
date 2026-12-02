@@ -12,10 +12,11 @@ The built-in local AI for **Alcedo NVR**: a small vision language model that loo
 
 ## Models
 
-| Option | Model | Download | RAM | |
-|---|---|---|---|---|
-| `standard` | Qwen2.5-VL 3B (Q4) | 2.8 GB | from 8 GB | recognises scenes well |
-| `small` | SmolVLM2 500M (Q8) | 0.6 GB | from 2 GB | fast, less accurate |
+| Option | Model | Download | RAM |
+|---|---|---|---|
+| `standard` | Qwen2.5-VL 3B (Q4) | 2.8 GB | from 8 GB |
+
+Smaller models (e.g. SmolVLM 500M) were tested and left out: they copy the answer template instead of looking at the picture.
 
 On an Intel N100 class mini PC a review takes roughly 10–60 seconds on the CPU (estimate – depends on model and pictures). The alarm itself is raised immediately; the AI verdict follows.
 

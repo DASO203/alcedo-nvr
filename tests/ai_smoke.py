@@ -125,6 +125,10 @@ async def main(url: str, model: str) -> None:
             raise SystemExit(f"review failed: {verdict.error}")
         if not verdict.description:
             raise SystemExit("the model returned no description")
+        if model == "standard" and not (
+            verdict.alarm and "person" in " ".join(verdict.objects).lower()
+        ):
+            raise SystemExit("rule 'alarm only for people' not applied to a picture with a person")
         echo = verdict.description.lower().strip(" .") in ("one short sentence", "one sentence")
         if echo:
             print(

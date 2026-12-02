@@ -34,15 +34,6 @@ MODELS = {
         "files": ["Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf"],
         "size": 2_770_000_000,  # bytes, for the progress bar (real sizes replace it)
     },
-    "small": {
-        "label": "SmolVLM2 500M",
-        "repo": "ggml-org/SmolVLM2-500M-Video-Instruct-GGUF",
-        "files": [
-            "SmolVLM2-500M-Video-Instruct-Q8_0.gguf",
-            "mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf",
-        ],
-        "size": 550_000_000,
-    },
 }
 CHUNK = 1024 * 1024
 

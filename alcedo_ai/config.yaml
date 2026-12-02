@@ -11,5 +11,5 @@ options:
   model: standard
   threads: 0
 schema:
-  model: list(standard|small)
+  model: list(standard)
   threads: int(0,64)

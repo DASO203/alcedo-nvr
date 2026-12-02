@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [small, standard]
+        model: [standard]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

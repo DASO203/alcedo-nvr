@@ -20,7 +20,7 @@ SUPERVISOR = "http://supervisor"
 COMPANION = "alcedo_ai"
 PORT = 8080
 MODEL_ALIAS = "alcedo-ai"  # model name the companion's server answers to
-SIZES = ("standard", "small")
+SIZES = ("standard",)
 
 
 class SupervisorError(Exception):

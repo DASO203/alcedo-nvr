@@ -21,15 +21,17 @@ from .config import LlmConfig
 
 _LOGGER = logging.getLogger(__name__)
 
+# Field order matters with structured output: the model writes what it sees
+# first and decides about the alarm afterwards (deciding first gives worse answers).
 VERDICT_SCHEMA = {
     "type": "object",
     "properties": {
+        "description": {"type": "string"},
+        "objects": {"type": "array", "items": {"type": "string"}},
         "alarm": {"type": "boolean"},
         "confidence": {"type": "number"},
-        "objects": {"type": "array", "items": {"type": "string"}},
-        "description": {"type": "string"},
     },
-    "required": ["alarm", "confidence", "objects", "description"],
+    "required": ["description", "objects", "alarm", "confidence"],
 }
 
 SYSTEM_PROMPT = {

@@ -531,11 +531,12 @@ def test_builtin_ai_companion(monkeypatch):
             assert (
                 status["installed"] is False and status["url"] == "http://a1b2c3d4-alcedo-ai:8080"
             )
-            assert ai.start("small")["state"] == "installing"
+            assert ai.start("small")["state"] == "installing"  # unknown size -> standard
             await ai._task
             assert calls == ["install", "options", "start"]
             assert (
-                state["options"] == {"model": "small", "threads": 0} and ai.job["state"] == "idle"
+                state["options"] == {"model": "standard", "threads": 0}
+                and ai.job["state"] == "idle"
             )
 
             async def fake_health(url):
@@ -543,7 +544,7 @@ def test_builtin_ai_companion(monkeypatch):
 
             ai._health = fake_health
             status = await ai.status()
-            assert status["state"] == "started" and status["size"] == "small"
+            assert status["state"] == "started" and status["size"] == "standard"
             assert status["health"]["status"] == "downloading"
         finally:
             await ai._session.close()

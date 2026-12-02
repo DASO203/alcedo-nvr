@@ -3,8 +3,6 @@ configuration:
     name: Model
     description: >-
       standard = Qwen2.5-VL 3B (2.8 GB download, from 8 GB RAM, recognises scenes well).
-      small = SmolVLM2 500M (0.6 GB, from 2 GB RAM, fast but less accurate).
-      Switching downloads the other model and removes the old one.
   threads:
     name: CPU threads
     description: 0 = all CPU cores. Lower it if Home Assistant gets slow while an alarm is reviewed.

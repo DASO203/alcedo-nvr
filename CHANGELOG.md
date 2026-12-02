@@ -2,7 +2,7 @@
 
 ## 0.8.0 - 2026-12-02
 
-- **Alcedo AI (built-in)**: the AI guide offers a local AI without installing Ollama or anything else. One click installs, configures and starts the new **Alcedo AI** companion app from the same repository (llama.cpp + a small vision model: Qwen2.5-VL 3B or SmolVLM2 500M), with progress for installation, model download and loading. Then rules, test and save as usual.
+- **Alcedo AI (built-in)**: the AI guide offers a local AI without installing Ollama or anything else. One click installs, configures and starts the new **Alcedo AI** companion app from the same repository (llama.cpp + the vision model Qwen2.5-VL 3B, needs 8 GB RAM), with progress for installation, model download and loading. Then rules, test and save as usual.
 - **Readable file names and one export folder**: clips and pictures are named by local date, time and camera (`2026-12-02_08-27-38_Einfahrt.mp4`, every picture of a series with the time it was taken). The export (local folder, SFTP, FTP) puts all files of all cameras into one folder without sub folders - ready to be synced away, e.g. as pCloud Sync watch folder.
 - The app now uses the Supervisor role `manager` (needed to install and start the companion app). This also makes the Ollama search through the installed apps work.
 

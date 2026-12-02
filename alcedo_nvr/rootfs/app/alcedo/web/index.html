@@ -1153,23 +1153,21 @@ async function aiGuide() {
   }
   /* ---- built-in AI: the Alcedo AI companion app (installed and started by Alcedo) */
   const SIZES = {
-    standard: { t: "Standard", d: "Qwen2.5-VL 3B · 2.8 GB download · from 8 GB RAM · recognises scenes well" },
-    small: { t: "Small", d: "SmolVLM2 500M · 0.6 GB download · from 2 GB RAM · fast, but less accurate" },
+    standard: { t: "Standard", d: "Qwen2.5-VL 3B · 2.8 GB download · needs 8 GB RAM · recognises scenes well" },
   };
   async function builtin() {
     let st = await api("ui/ai/builtin").catch(err => ({ error: err.message }));
     if (!body.isConnected) return;
-    a.size = a.size || st.size || "standard";
+    a.size = "standard";
     const ready = () => { a.url = st.url; a.provider = "openai"; a.model = st.model; go(3); };
     const busy = () => st.job && ["installing", "starting"].includes(st.job.state);
     const running = () => st.installed && st.state === "started" && st.health;
     if (busy() || running()) return progress();
     body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up.</div>
       ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
-      <div class="group"><div class="label">Model size</div><div class="choices">${Object.entries(SIZES).map(([k, v]) => `
-        <button class="choice${a.size === k ? " on" : ""}" data-size="${k}"><b>${v.t}${k === "standard" ? " (recommended)" : ""}</b><span>${v.d}</span></button>`).join("")}</div></div>
+      <div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
+        <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
       <div class="note small">The first installation builds the AI engine for your system once. This takes a few minutes – on a Raspberry Pi up to half an hour. You can close this window meanwhile.</div>`;
-    $$("[data-size]", body).forEach(b => { b.onclick = () => { a.size = b.dataset.size; $$("[data-size]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
     nav(0, st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
       ev.currentTarget.disabled = true;
       try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
