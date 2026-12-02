@@ -42,7 +42,9 @@ SYSTEM_PROMPT = {
         "Schau dir das Bild genau an und antworte als JSON mit diesen Feldern: "
         "description = was auf dem Bild tatsächlich passiert, in einem kurzen deutschen Satz; "
         "objects = Liste der Dinge, die du siehst (z. B. Person, Auto, Katze); "
-        "alarm = true nur, wenn die Regeln des Nutzers einen Alarm verlangen, sonst false; "
+        "alarm = true, wenn auf dem Bild etwas zu sehen ist, wofür die Regeln einen Alarm "
+        "verlangen (Beispiel: Regel 'Alarm nur bei Personen' und eine Person ist zu sehen "
+        "-> true), sonst false; "
         "confidence = wie sicher du dir bist, von 0 bis 1."
     ),
     "en": (
@@ -51,7 +53,9 @@ SYSTEM_PROMPT = {
         "Look at the picture carefully and answer as JSON with these fields: "
         "description = what is actually happening in the picture, one short sentence; "
         "objects = list of the things you see (e.g. person, car, cat); "
-        "alarm = true only if the user rules require an alarm, otherwise false; "
+        "alarm = true if the picture shows something the rules want an alarm for "
+        "(example: rule 'alarm only for people' and a person is visible -> true), "
+        "otherwise false; "
         "confidence = how sure you are, from 0 to 1."
     ),
 }
