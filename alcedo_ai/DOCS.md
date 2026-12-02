@@ -1,0 +1,26 @@
+# Alcedo AI
+
+The built-in local AI for **Alcedo NVR**: a small vision language model that looks at the pictures of every alarm, decides by your rules ("ignore cats") and describes in one sentence what happened.
+
+**You normally do not install this app yourself.** In the Alcedo NVR web UI open *Settings → Local AI review* and choose **Alcedo AI (built-in)** – Alcedo installs, configures and starts this app and shows the progress.
+
+## What happens
+
+1. **Installation** – the AI engine ([llama.cpp](https://github.com/ggml-org/llama.cpp)) is built once for your system. This takes a few minutes (on a Raspberry Pi up to half an hour).
+2. **First start** – the model is downloaded from Hugging Face into the app's data folder (with progress in the Alcedo guide).
+3. **Afterwards** – everything runs locally. No picture leaves your network.
+
+## Models
+
+| Option | Model | Download | RAM | |
+|---|---|---|---|---|
+| `standard` | Qwen2.5-VL 3B (Q4) | 2.8 GB | from 8 GB | recognises scenes well |
+| `small` | SmolVLM2 500M (Q8) | 0.6 GB | from 2 GB | fast, less accurate |
+
+On an Intel N100 class mini PC a review takes roughly 10–60 seconds on the CPU (estimate – depends on model and pictures). The alarm itself is raised immediately; the AI verdict follows.
+
+## Technical
+
+- Port 8080, only reachable inside Home Assistant (no port on your network).
+- OpenAI-compatible API (`/v1/chat/completions` with pictures), `/health` shows the download progress.
+- Models are stored in the app's `/data/models`; switching the model removes the old one.

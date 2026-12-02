@@ -83,6 +83,8 @@ class Api:
         ui.router.add_get("/ui/ai/pull", self.ai_pull_status)
         ui.router.add_post("/ui/ai/test", self.ai_test)
         ui.router.add_post("/ui/ai/save", self.ai_save)
+        ui.router.add_get("/ui/ai/builtin", self.ai_builtin_status)
+        ui.router.add_post("/ui/ai/builtin", self.ai_builtin_start)
         self._routes(ui, "/ui")
 
         for application, port in ((api, 8765), (ui, 8099)):
@@ -410,6 +412,17 @@ class Api:
                 "confirmed": reviewer.is_confirmed(verdict) and not verdict.error,
             }
         )
+
+    async def ai_builtin_status(self, request: web.Request) -> web.Response:
+        """State of the built-in AI (companion app): installed, running, download progress."""
+        return web.json_response(await self.app.builtin.status())
+
+    async def ai_builtin_start(self, request: web.Request) -> web.Response:
+        """Body: {"size": "standard" | "small"} - install / configure / start the companion."""
+        if not self.app.builtin.available:
+            raise web.HTTPConflict(text="only available when Alcedo runs as a Home Assistant app")
+        body = await self._body(request)
+        return web.json_response(self.app.builtin.start(str(body.get("size") or "standard")))
 
     async def ai_save(self, request: web.Request) -> web.Response:
         body = await self._body(request)

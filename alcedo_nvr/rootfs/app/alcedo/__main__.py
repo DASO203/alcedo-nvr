@@ -19,6 +19,7 @@ import aiohttp
 
 from . import __version__
 from .api import Api
+from .builtin_ai import BuiltinAI
 from .config import OPTIONS_FILE, AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
 from .export import Exporter
@@ -80,12 +81,14 @@ class AlcedoApp:
         settings: Settings | None = None,
         pulls: PullJobs | None = None,
         offers: Offers | None = None,
+        builtin: BuiltinAI | None = None,
     ) -> None:
         self.cfg = cfg
         self.managed = managed or ManagedCameras()
         self.settings = settings or Settings()
         self.pulls = pulls or PullJobs()  # survives camera restarts
         self.offers = offers or Offers()  # cameras found in Home Assistant
+        self.builtin = builtin or BuiltinAI()  # the "Alcedo AI" companion app
         self.live = LiveStreams()
         self.ptz: dict[str, PtzController] = {}
         self.trackers: dict[str, OrientationTracker] = {}
@@ -446,6 +449,7 @@ async def main() -> None:
     settings = Settings()
     pulls = PullJobs()
     offers = Offers()
+    builtin = BuiltinAI()
     await recognise_option_cameras(settings)
     cfg = load_options(managed=ManagedCameras().load(), settings=settings.load())
     level = getattr(logging, cfg.log_level.upper(), logging.INFO)
@@ -460,7 +464,7 @@ async def main() -> None:
     managed = ManagedCameras()
     while True:
         _LOGGER.info("Alcedo NVR %s starting with %d camera(s)", __version__, len(cfg.cameras))
-        app = AlcedoApp(cfg, managed, settings, pulls, offers)
+        app = AlcedoApp(cfg, managed, settings, pulls, offers, builtin)
         await app.start()
         stopping = asyncio.ensure_future(stop.wait())
         reloading = asyncio.ensure_future(app.reload_requested.wait())

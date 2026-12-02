@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 - 2026-12-02
+
+- **Alcedo AI (built-in)**: the AI guide offers a local AI without installing Ollama or anything else. One click installs, configures and starts the new **Alcedo AI** companion app from the same repository (llama.cpp + a small vision model: Qwen2.5-VL 3B or SmolVLM2 500M), with progress for installation, model download and loading. Then rules, test and save as usual.
+- The app now uses the Supervisor role `manager` (needed to install and start the companion app). This also makes the Ollama search through the installed apps work.
+
 ## 0.7.4 - 2026-12-01
 
 - **Live view fixed in the web UI**: the picture comes over a WebSocket now (one JPEG per message). Home Assistant's ingress drops the boundary of an MJPEG stream, so the live view stayed black. Until the first live frame arrives the current still picture is shown. The MJPEG endpoint stays for the integration.

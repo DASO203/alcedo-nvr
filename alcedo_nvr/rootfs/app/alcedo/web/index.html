@@ -1123,7 +1123,8 @@ async function aiGuide() {
   const sheet = openSheet(`<header><h3>${icon("spark")} Set up AI review</h3><button class="x" data-close>${icon("x")}</button></header>
     <div class="steps">${"<i></i>".repeat(6)}</div><div class="content" id="ai-body"></div><footer id="ai-foot"></footer>`, false, () => clearInterval(polling));
   const body = $("#ai-body", sheet), foot = $("#ai-foot", sheet);
-  const go = n => { clearInterval(polling); $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= n)); [intro, findServer, pickModel, rules, test, save][n](); };
+  // step 6 = built-in AI (shown as step 2 in the progress bar)
+  const go = n => { clearInterval(polling); const at = n === 6 ? 1 : n; $$(".steps i", sheet).forEach((el, i) => el.classList.toggle("on", i <= at)); [intro, findServer, pickModel, rules, test, save, builtin][n](); };
   const nav = (back, nextText, nextFn, disabled = false) => {
     foot.innerHTML = `${back !== null ? `<button class="btn" id="back">Back</button>` : `<button class="btn" data-close>Cancel</button>`}<span class="spacer"></span>${nextText ? `<button class="btn primary" id="next" ${disabled ? "disabled" : ""}>${nextText}</button>` : ""}`;
     if (back !== null) $("#back", foot).onclick = () => go(back);
@@ -1133,9 +1134,10 @@ async function aiGuide() {
   function intro() {
     body.innerHTML = `<div class="found glass"><div class="big" style="background:rgba(40,190,230,.16);color:var(--teal)">${icon("spark")}</div>
         <div><b style="font-size:16px">A vision model looks at every alarm</b><div class="muted small">It sees the pictures, decides by your rules (e.g. "ignore cats") and describes in one sentence what happened. Everything runs locally – no picture leaves your network.</div></div></div>
-      <div class="muted">Is Ollama already running?</div>
-      <div class="choices"><button class="choice on" data-has="yes"><span class="ic">✅</span><b>Yes, Ollama runs</b><span>Alcedo finds the server by itself</span></button>
-        <button class="choice" data-has="no"><span class="ic">🧭</span><b>No, not yet</b><span>Short installation guide</span></button></div>
+      <div class="muted">Which AI should review your alarms?</div>
+      <div class="choices">${a.builtinAvailable ? `<button class="choice${a.choice === "builtin" ? " on" : ""}" data-has="builtin"><span class="ic"><img src="logo.png" alt="" style="width:26px"></span><b>Alcedo AI (built-in)</b><span>Recommended – nothing to install yourself. Alcedo sets up a small local AI with one click.</span></button>` : ""}
+        <button class="choice${a.choice === "yes" ? " on" : ""}" data-has="yes"><span class="ic">✅</span><b>My Ollama</b><span>Ollama already runs – Alcedo finds the server by itself</span></button>
+        <button class="choice${a.choice === "no" ? " on" : ""}" data-has="no"><span class="ic">🧭</span><b>Install Ollama</b><span>Short guide – e.g. on a PC with a graphics card</span></button></div>
       <div id="install" hidden class="group">
         <div class="glass list"><div class="row"><div class="ico blue">1</div><div class="grow"><b>In Home Assistant (easiest)</b>
           <span class="muted small">Settings → Apps → App store → search for "Ollama" → install and start. A mini PC with 8 GB RAM is enough.</span></div></div>
@@ -1144,9 +1146,63 @@ async function aiGuide() {
             <div class="copy"><code>OLLAMA_HOST=0.0.0.0</code><button class="btn s" data-copy="OLLAMA_HOST=0.0.0.0">Copy</button></div>
             <span class="faint small">Windows: Control Panel → Environment variables. Firewall: allow port 11434 in your home network.</span></div></div></div>
         <div class="note small">Installed? Then press <b>Next</b> – Alcedo downloads the model for you two steps later.</div></div>`;
-    $$("[data-has]", body).forEach(b => { b.onclick = () => { $$("[data-has]", body).forEach(x => x.classList.toggle("on", x === b)); $("#install", body).hidden = b.dataset.has !== "no"; }; });
+    $$("[data-has]", body).forEach(b => { b.onclick = () => { a.choice = b.dataset.has; $$("[data-has]", body).forEach(x => x.classList.toggle("on", x === b)); $("#install", body).hidden = b.dataset.has !== "no"; }; });
+    $("#install", body).hidden = a.choice !== "no";
     $$("[data-copy]", body).forEach(b => { b.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Copied"), () => {}); }; });
-    nav(null, "Next", () => go(1));
+    nav(null, "Next", () => { a.builtin = a.choice === "builtin"; go(a.builtin ? 6 : 1); });
+  }
+  /* ---- built-in AI: the Alcedo AI companion app (installed and started by Alcedo) */
+  const SIZES = {
+    standard: { t: "Standard", d: "Qwen2.5-VL 3B · 2.8 GB download · from 8 GB RAM · recognises scenes well" },
+    small: { t: "Small", d: "SmolVLM2 500M · 0.6 GB download · from 2 GB RAM · fast, but less accurate" },
+  };
+  async function builtin() {
+    let st = await api("ui/ai/builtin").catch(err => ({ error: err.message }));
+    if (!body.isConnected) return;
+    a.size = a.size || st.size || "standard";
+    const ready = () => { a.url = st.url; a.provider = "openai"; a.model = st.model; go(3); };
+    const busy = () => st.job && ["installing", "starting"].includes(st.job.state);
+    const running = () => st.installed && st.state === "started" && st.health;
+    if (busy() || running()) return progress();
+    body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up.</div>
+      ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
+      <div class="group"><div class="label">Model size</div><div class="choices">${Object.entries(SIZES).map(([k, v]) => `
+        <button class="choice${a.size === k ? " on" : ""}" data-size="${k}"><b>${v.t}${k === "standard" ? " (recommended)" : ""}</b><span>${v.d}</span></button>`).join("")}</div></div>
+      <div class="note small">The first installation builds the AI engine for your system once. This takes a few minutes – on a Raspberry Pi up to half an hour. You can close this window meanwhile.</div>`;
+    $$("[data-size]", body).forEach(b => { b.onclick = () => { a.size = b.dataset.size; $$("[data-size]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+    nav(0, st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
+      ev.currentTarget.disabled = true;
+      try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
+      st = await api("ui/ai/builtin").catch(() => st);
+      progress();
+    });
+    function progress() {
+      const h = st.health || {}, job = st.job || {};
+      let text = "Starting Alcedo AI …", pct = null, bad = "";
+      if (job.state === "installing") text = "Installing Alcedo AI – the AI engine is built for your system once. This takes a few minutes …";
+      else if (job.state === "error") bad = job.error || "setup failed";
+      else if (h.status === "downloading") { pct = h.total ? Math.round(h.completed / h.total * 100) : 0; text = `Downloading ${esc(h.model || "the model")} – ${(h.completed / 1e9).toFixed(1)} of ${(h.total / 1e9).toFixed(1)} GB`; }
+      else if (h.status === "error") bad = h.detail || "download failed – Alcedo AI tries again by itself";
+      else if (h.status === "loading") text = "Loading the model into memory …";
+      else if (h.status === "ready") text = "";
+      if (h.status === "ready" && job.state !== "installing" && job.state !== "starting") {
+        clearInterval(polling);
+        body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">Alcedo AI is ready</b>
+          <div class="muted">${esc(SIZES[st.size || a.size]?.d || "")}</div></div></div>`;
+        nav(0, "Next", ready);
+        return;
+      }
+      body.innerHTML = bad ? `<div class="note bad">${esc(bad)}</div>`
+        : `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${text}</b>
+          ${pct !== null ? `<div class="bar-p" style="width:min(420px,90%)"><i style="width:${pct}%"></i></div><span class="muted small">${pct} %</span>` : ""}</div>`;
+      nav(0, bad ? "Try again" : null, async () => { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }).catch(() => {}); st = await api("ui/ai/builtin").catch(() => st); progress(); });
+      clearInterval(polling);
+      polling = setInterval(async () => {
+        if (!body.isConnected) { clearInterval(polling); return; }
+        st = await api("ui/ai/builtin").catch(() => st);
+        progress();
+      }, 2500);
+    }
   }
   async function findServer() {
     body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo is looking for your AI server …</b><div class="muted small">Home Assistant apps, the Home Assistant host and the last used address</div></div>`;
@@ -1221,7 +1277,7 @@ async function aiGuide() {
     $("#rules", body).oninput = ev => { a.prompt = ev.target.value; };
     $$("[data-lv]", body).forEach(b => { b.onclick = () => { a.strict = +b.dataset.lv; $$("[data-lv]", body).forEach(x => x.classList.toggle("on", x === b)); }; });
     $$("#lang button", body).forEach(b => { b.classList.toggle("on", b.dataset.l === a.language); b.onclick = () => { a.language = b.dataset.l; $$("#lang button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
-    nav(2, "Next", () => go(4));
+    nav(a.builtin ? 6 : 2, "Next", () => go(4));
   }
   function test() {
     const cams = (INFO?.cameras || []).filter(c => c.live);
@@ -1260,14 +1316,18 @@ async function aiGuide() {
     nav(4, "Save", async ev => {
       const btn = ev.currentTarget; btn.disabled = true;
       try {
-        await api("ui/ai/save", { method: "POST", body: { enabled: a.enabled, provider: a.provider, url: a.url, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict } });
+        await api("ui/ai/save", { method: "POST", body: { enabled: a.enabled, provider: a.provider, url: a.url, model: a.model, prompt: a.prompt, language: a.language, min_confidence: a.strict, ...(a.builtin ? { timeout: 300 } : {}) } });
         body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${a.enabled ? "The AI now reviews every alarm" : "Saved"}</b><div class="muted">The cameras restart briefly for this.</div></div>`;
         foot.innerHTML = `<span class="spacer"></span><button class="btn primary" data-close>Done</button>`;
         setTimeout(refresh, 3000);
       } catch (err) { btn.disabled = false; toast("Saving failed: " + err.message); }
     });
   }
-  go(cfg.url && cfg.model ? 1 : 0);
+  const bst = await api("ui/ai/builtin").catch(() => ({}));
+  a.builtinAvailable = !!bst.available;
+  const usingBuiltin = !!(bst.url && cfg.url === bst.url);
+  a.choice = usingBuiltin || (a.builtinAvailable && !cfg.url) ? "builtin" : "yes";
+  if (usingBuiltin) { a.builtin = true; go(6); } else go(cfg.url && cfg.model ? 1 : 0);
 }
 
 /* ================================================================== refresh */

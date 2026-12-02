@@ -469,3 +469,84 @@ def test_mpjpeg_parser_and_live_websocket(tmp_path):
             await client.close()
 
     asyncio.run(run())
+
+
+def test_builtin_ai_companion(monkeypatch):
+    """Install -> configure -> start the Alcedo AI companion via a fake Supervisor."""
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo import builtin_ai
+
+    calls: list[str] = []
+    state = {"installed": False, "started": False, "options": {"model": "standard", "threads": 0}}
+
+    def ok(data=None):
+        return web.json_response({"result": "ok", "data": data or {}})
+
+    async def self_info(_):
+        return ok({"slug": "a1b2c3d4_alcedo_nvr"})
+
+    async def store(req):
+        assert req.match_info["slug"] == "a1b2c3d4_alcedo_ai"
+        return ok({"installed": state["installed"], "version_latest": "0.1.0"})
+
+    async def install(req):
+        calls.append("install")
+        state["installed"] = True
+        return ok()
+
+    async def info(_):
+        return ok(
+            {"state": "started" if state["started"] else "stopped", "options": state["options"]}
+        )
+
+    async def options(req):
+        calls.append("options")
+        state["options"] = (await req.json())["options"]
+        return ok()
+
+    async def start(_):
+        calls.append("start")
+        state["started"] = True
+        return ok()
+
+    async def run() -> None:
+        app = web.Application()
+        app.router.add_get("/addons/self/info", self_info)
+        app.router.add_get("/store/addons/{slug}", store)
+        app.router.add_post("/store/addons/{slug}/install", install)
+        app.router.add_get("/addons/{slug}/info", info)
+        app.router.add_post("/addons/{slug}/options", options)
+        app.router.add_post("/addons/{slug}/start", start)
+        server = TestServer(app)
+        await server.start_server()
+        monkeypatch.setattr(builtin_ai, "SUPERVISOR", str(server.make_url("")).rstrip("/"))
+        monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
+        ai = builtin_ai.BuiltinAI()
+        try:
+            status = await ai.status()
+            assert (
+                status["installed"] is False and status["url"] == "http://a1b2c3d4-alcedo-ai:8080"
+            )
+            assert ai.start("small")["state"] == "installing"
+            await ai._task
+            assert calls == ["install", "options", "start"]
+            assert (
+                state["options"] == {"model": "small", "threads": 0} and ai.job["state"] == "idle"
+            )
+
+            async def fake_health(url):
+                return {"status": "downloading", "completed": 1, "total": 4}
+
+            ai._health = fake_health
+            status = await ai.status()
+            assert status["state"] == "started" and status["size"] == "small"
+            assert status["health"]["status"] == "downloading"
+        finally:
+            await ai._session.close()
+            await server.close()
+
+    asyncio.run(run())

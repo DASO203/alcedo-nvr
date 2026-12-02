@@ -10,13 +10,16 @@ permissions:
 
 jobs:
   lint-app:
-    name: App config lint
+    name: App config lint (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [alcedo_nvr, alcedo_ai]
     steps:
       - uses: actions/checkout@v7
       - uses: frenck/action-addon-linter@v2
         with:
-          path: "./alcedo_nvr"
+          path: "./${{ matrix.app }}"
 
   tests:
     name: Ruff & pytest
@@ -43,3 +46,29 @@ jobs:
           docker run --rm --entrypoint python3 alcedo-test -c "import alcedo.__main__, numpy, asyncssh; print('ok')"
           docker run --rm --entrypoint ffmpeg alcedo-test -hide_banner -version | head -1
           docker inspect --format '{{json .Config.Healthcheck}}' alcedo-test
+
+  ai:
+    name: Alcedo AI build + end-to-end review
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build the companion (compiles llama.cpp)
+        run: |
+          docker build             --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.13-alpine3.21             -t alcedo-ai alcedo_ai
+          docker run --rm --entrypoint llama-server alcedo-ai --version
+      - name: Start with the small model
+        run: |
+          mkdir -p ai-data
+          echo '{"model": "small", "threads": 0}' > ai-data/options.json
+          docker run -d --name alcedo-ai -p 8080:8080 -v "$PWD/ai-data:/data" alcedo-ai
+      - name: Review a picture with Alcedo's reviewer
+        run: |
+          pip install pillow -r alcedo_nvr/requirements.txt
+          python tests/ai_smoke.py http://127.0.0.1:8080
+      - name: Logs
+        if: always()
+        run: docker logs alcedo-ai 2>&1 | tail -60

@@ -17,6 +17,7 @@ It runs as a Home Assistant **app** (formerly add-on) on the same machine – no
 | Repository | What | Install |
 |---|---|---|
 | **alcedo-nvr** (this) | the app: recording, detection, AI, export, web UI with timeline | Settings → Apps → add repository |
+| **alcedo-nvr** → *Alcedo AI* | optional built-in local AI (installed by Alcedo itself when chosen in the AI guide) | – |
 | [alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration) | the integration: entities, events, media browser, pCloud hand-over | Marketplace |
 
 ## Highlights

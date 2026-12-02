@@ -112,7 +112,7 @@ actions:
 
 ## Local AI (vision LLM)
 
-**Easiest way:** open the web UI → *Settings → Local AI review*. The guide finds your Ollama server, shows which models understand pictures, downloads a recommended one (with progress bar), tests it with a current camera picture and saves everything. These settings are stored in `/data/settings.json` and take precedence over the options below.
+**Easiest way:** open the web UI → *Settings → Local AI review* and choose **Alcedo AI (built-in)** – Alcedo installs a small local AI by itself (the *Alcedo AI* app from this repository), no Ollama needed. Or use your own Ollama: the guide finds your Ollama server, shows which models understand pictures, downloads a recommended one (with progress bar), tests it with a current camera picture and saves everything. These settings are stored in `/data/settings.json` and take precedence over the options below.
 
 Manual setup: install an Ollama server (e.g. an Ollama app from a community app repository, or Ollama on another machine in your LAN) and pull a **small vision model**, e.g. `qwen2.5vl:3b`, `gemma3:4b` or `moondream`. Then:
 

@@ -19,3 +19,4 @@ testpaths = ["tests"]
 
 [tool.ruff.lint.extend-per-file-ignores]
 "alcedo_nvr/rootfs/app/alcedo/*" = ["S603", "S607"]
+"alcedo_ai/rootfs/app/*" = ["S104", "S310", "S606", "S607"]  # fixed HTTPS URL, starts llama-server
