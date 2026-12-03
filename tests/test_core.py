@@ -332,3 +332,45 @@ def test_alcedo_ai_waits_while_supervisor_busy_and_updates(monkeypatch):
     assert ai.job == {"state": "idle", "size": "standard"}
     assert calls.count(("POST", "/store/addons/abc_alcedo_ai/update")) == 3
     assert ("POST", "/addons/abc_alcedo_ai/start") in calls
+
+
+def test_llm_probe_states():
+    """The AI chip shows what the AI server really does, not only that AI is configured."""
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo.config import LlmConfig
+    from alcedo.llm import LlmReviewer
+
+    reply = {"status": 503, "body": {"status": "downloading", "completed": 1, "total": 4}}
+
+    async def models(_):
+        return web.json_response(reply["body"], status=reply["status"])
+
+    async def run() -> list[tuple[str, str]]:
+        app = web.Application()
+        app.router.add_get("/v1/models", models)
+        server = TestServer(app)
+        await server.start_server()
+        import aiohttp
+
+        out = []
+        async with aiohttp.ClientSession() as session:
+            url = str(server.make_url(""))
+            cfg = LlmConfig(True, "openai", url, "alcedo-ai", "en", "", 3, 0.6, 60)
+            rev = LlmReviewer(session, cfg)
+            out.append((await rev.probe(), rev.state_detail))
+            reply.update(status=200, body={"data": [{"id": "other"}]})
+            out.append((await rev.probe(), rev.state_detail))
+            reply.update(body={"data": [{"id": "alcedo-ai"}]})
+            out.append((await rev.probe(), rev.state_detail))
+            await server.close()
+            out.append((await rev.probe(), ""))
+        return out
+
+    states = asyncio.run(run())
+    assert states[0] == ("loading", "downloading the model (25 %)")
+    assert states[1][0] == "model_missing" and states[2] == ("ready", "")
+    assert states[3][0] == "unreachable"

@@ -126,6 +126,7 @@ class AlcedoApp:
         self._grabs: dict[str, asyncio.Task[bytes]] = {}  # running RTSP frame grabs
         self.picture_errors: dict[str, str] = {}  # last snapshot error per camera
         self._workers: list[Any] = []
+        self._llm_watch: asyncio.Task | None = None
         self.started = time.time()
 
     async def snapshot(self, cam: CameraConfig, masked: bool = True) -> bytes:
@@ -352,6 +353,8 @@ class AlcedoApp:
                 "configured": bool(self.cfg.llm.url and self.cfg.llm.model),
                 "reviews": self.reviewer.reviews,
                 "last_error": self.reviewer.last_error,
+                "state": self.reviewer.state,
+                "detail": self.reviewer.state_detail,
             },
             "export": {
                 "local": self.cfg.export.local,
@@ -403,7 +406,17 @@ class AlcedoApp:
                 ",".join(cam.objects),
             )
         self.retention.start()
+        self._llm_watch = asyncio.create_task(self._watch_llm(), name="llm-watch")
         await self._announce()
+
+    async def _watch_llm(self) -> None:
+        """Check the AI server regularly: the web UI shows whether it really works."""
+        while True:
+            before = self.reviewer.state
+            await self.reviewer.probe()
+            if self.reviewer.state != before:
+                self.api.publish({"type": "llm", "state": self.reviewer.state})
+            await asyncio.sleep(15 if self.reviewer.state in ("loading", "checking") else 60)
 
     async def _announce(self) -> None:
         """Tell Home Assistant (via Supervisor discovery) where the API is."""
@@ -425,6 +438,10 @@ class AlcedoApp:
             _LOGGER.warning("Discovery failed: %s", err)
 
     async def stop(self) -> None:
+        if self._llm_watch is not None:
+            self._llm_watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._llm_watch
         for task in list(self._switching):
             await asyncio.gather(task, return_exceptions=True)
         for tracker in self.trackers.values():

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.8 - 2026-12-03
+
+- **The AI chip at the top shows what the AI really does**: before, it showed the model name as soon as AI review was configured - even when the AI server was not running yet. Alcedo now checks the AI server every minute: *AI qwen…* (green) = ready, *AI starting …* (orange, with download progress) = the model is still being downloaded or loaded, *AI not reachable* / *AI: model missing* (red) = reviews cannot work. Hover over the chip for details.
+
 ## 0.8.7 - 2026-12-03
 
 - **Alcedo AI: "Another job is running"**: when Home Assistant is still busy with Alcedo AI (installing, updating or starting it - e.g. after a restart), Alcedo now waits for it (up to 15 minutes) instead of failing. The AI guide says so.

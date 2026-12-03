@@ -109,10 +109,58 @@ class LlmReviewer:
         self._cfg = cfg
         self.last_error: str | None = None
         self.reviews = 0
+        # what the AI server does right now (checked regularly, shown in the web UI):
+        # checking | ready | loading | unreachable | model_missing
+        self.state = "checking"
+        self.state_detail = ""
 
     @property
     def enabled(self) -> bool:
         return self._cfg.enabled and bool(self._cfg.url and self._cfg.model)
+
+    async def probe(self) -> str:
+        """Is the AI server up, and does it have the model? Updates state (never raises)."""
+        if not self.enabled:
+            self.state, self.state_detail = "off", ""
+            return self.state
+        url = self._cfg.url.rstrip("/")
+        ollama = self._cfg.provider == "ollama"
+        path = "/api/tags" if ollama else "/v1/models"
+        try:
+            async with self._session.get(
+                f"{url}{path}", timeout=aiohttp.ClientTimeout(total=8)
+            ) as resp:
+                data = await resp.json(content_type=None)
+                status = resp.status
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            self.state = "unreachable"
+            self.state_detail = f"{url} does not answer ({type(err).__name__})"
+            return self.state
+        data = data if isinstance(data, dict) else {}
+        if status == 503:  # llama.cpp / Alcedo AI: still downloading or loading the model
+            self.state = "loading"
+            if data.get("status") == "downloading" and data.get("total"):
+                pct = round(100 * (data.get("completed") or 0) / data["total"])
+                self.state_detail = f"downloading the model ({pct} %)"
+            elif data.get("status") == "error":
+                self.state = "unreachable"
+                self.state_detail = str(data.get("detail") or "the AI engine reports an error")
+            else:
+                self.state_detail = "loading the model"
+            return self.state
+        if status != 200:
+            self.state, self.state_detail = "unreachable", f"{url} answers {status}"
+            return self.state
+        items = data.get("models" if ollama else "data") or []
+        names = {str(m.get("name") or m.get("model") or m.get("id") or "") for m in items}
+        want = self._cfg.model
+        if ollama and ":" not in want:
+            want = f"{want}:latest"
+        if names and want not in names and self._cfg.model not in names:
+            self.state, self.state_detail = "model_missing", f"model {self._cfg.model} not found"
+            return self.state
+        self.state, self.state_detail = "ready", ""
+        return self.state
 
     def _prompt(self, camera: str, trigger: str, n: int) -> str:
         template = SYSTEM_PROMPT.get(self._cfg.language, SYSTEM_PROMPT["en"])
