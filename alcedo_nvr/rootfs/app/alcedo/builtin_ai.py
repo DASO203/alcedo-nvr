@@ -24,6 +24,8 @@ COMPANION = "alcedo_ai"
 PORT = 8080
 MODEL_ALIAS = "alcedo-ai"  # model name the companion's server answers to
 SIZES = ("standard",)
+BUSY_WAIT = 10  # s between tries while the Supervisor is busy with the app
+BUSY_TRIES = 90  # 15 minutes
 ANSI = re.compile(r"\x1b\[[0-9;]*m")  # colour codes in app logs
 
 
@@ -145,6 +147,7 @@ class BuiltinAI:
             url=await self.url(),
             model=MODEL_ALIAS,
             installed=bool(store.get("installed")),
+            update_available=bool(store.get("update_available")),
             version=store.get("version_latest") or store.get("version"),
         )
         if not out["installed"]:
@@ -158,7 +161,7 @@ class BuiltinAI:
         out["size"] = (info.get("options") or {}).get("model", "standard")
         if out["state"] == "started":
             out["health"] = await self._health(out["url"])
-        elif self.job.get("state") not in ("installing", "starting"):
+        elif self.job.get("state") not in ("installing", "updating", "starting"):
             # installed but not running (stopped, crashed): say why
             out["problem"] = f"Alcedo AI is {out['state'] or 'not running'}."
             out["log"] = await self.logs(slug)
@@ -208,22 +211,46 @@ class BuiltinAI:
             slug = await self.slug()
             store = await self._call("GET", f"/store/addons/{slug}")
             if not store.get("installed"):
-                _LOGGER.info(
-                    "Installing %s (the AI engine is built once, this takes a while)", slug
-                )
+                _LOGGER.info("Installing %s", slug)
                 await self._install(slug)
+            elif store.get("update_available"):
+                # an older Alcedo AI (e.g. 0.1.0, which built its engine itself)
+                _LOGGER.info("Updating %s to %s", slug, store.get("version_latest"))
+                self.job["state"] = "updating"
+                await self._busy_call("POST", f"/store/addons/{slug}/update", timeout=3600)
             self.job["state"] = "starting"
             info = await self._call("GET", f"/addons/{slug}/info")
             options = {**(info.get("options") or {}), "model": size}
-            await self._call("POST", f"/addons/{slug}/options", {"options": options})
+            await self._busy_call("POST", f"/addons/{slug}/options", {"options": options})
             action = "restart" if info.get("state") == "started" else "start"
-            await self._call("POST", f"/addons/{slug}/{action}", timeout=600)
+            await self._busy_call("POST", f"/addons/{slug}/{action}", timeout=600)
             self.job = {"state": "idle", "size": size}
             _LOGGER.info("Alcedo AI (%s) started", size)
         except SupervisorError as err:
             _LOGGER.warning("Built-in AI could not be set up: %s", err)
             log = await self.logs(self._slug) if self._slug else ""
             self.job = {"state": "error", "size": size, "error": explain(str(err)), "log": log}
+
+    async def _busy_call(
+        self, method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 30
+    ) -> Any:
+        """Like _call, but waits while Home Assistant is busy with the app.
+
+        "Another job is running for job group ...": an install, update or start
+        of Alcedo AI is still going on (e.g. started from the app store or
+        after a Supervisor restart). Wait for it instead of failing.
+        """
+        for _ in range(BUSY_TRIES):
+            try:
+                return await self._call(method, path, body, timeout)
+            except SupervisorError as err:
+                if "another job is running" not in str(err).lower():
+                    raise
+                self.job["waiting"] = True
+                await asyncio.sleep(BUSY_WAIT)
+            finally:
+                self.job.pop("waiting", None)
+        raise SupervisorError(f"{path}: Home Assistant stayed busy with Alcedo AI")
 
     async def _install(self, slug: str) -> None:
         """Install through the Supervisor; a dropped request is not a failure by itself.
@@ -232,7 +259,7 @@ class BuiltinAI:
         out, Alcedo restarted the cameras ...), so the store is asked again.
         """
         try:
-            await self._call("POST", f"/store/addons/{slug}/install", timeout=3600)
+            await self._busy_call("POST", f"/store/addons/{slug}/install", timeout=3600)
             return
         except SupervisorError as err:
             first = err

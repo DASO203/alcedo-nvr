@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.7 - 2026-12-03
+
+- **Alcedo AI: "Another job is running"**: when Home Assistant is still busy with Alcedo AI (installing, updating or starting it - e.g. after a restart), Alcedo now waits for it (up to 15 minutes) instead of failing. The AI guide says so.
+- **Alcedo AI is updated**: an older installed Alcedo AI (0.1.0 built its engine itself) is updated to the current version before it is started; the guide offers *Update Alcedo AI*.
+
 ## 0.8.6 - 2026-12-03
 
 - **Why a camera shows no picture**: instead of a black tile, Alcedo now shows the reason on the picture - e.g. *401 Unauthorized* (the stream needs a user name and password), *no picture within 40 s* or a connection error. This applies to the still pictures and to the live view, and the reason is also in the app log.

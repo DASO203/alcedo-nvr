@@ -298,3 +298,37 @@ def test_alcedo_ai_status_explains_stopped_app(monkeypatch):
     st = asyncio.run(Fake().status())
     assert st["slug"] == "abc_alcedo_ai" and st["state"] == "stopped"
     assert st["problem"] == "Alcedo AI is stopped." and "out of memory" in st["log"]
+
+
+def test_alcedo_ai_waits_while_supervisor_busy_and_updates(monkeypatch):
+    """'Another job is running': wait instead of failing; an old version is updated."""
+    import asyncio
+
+    from alcedo import builtin_ai
+
+    monkeypatch.setattr(builtin_ai, "supervisor_token", lambda: "t")
+    calls, busy = [], {"n": 2}
+
+    class Fake(builtin_ai.BuiltinAI):
+        async def _call(self, method, path, body=None, timeout=30):
+            calls.append((method, path))
+            if path == "/addons/self/info":
+                return {"slug": "abc_alcedo_nvr"}
+            if path == "/store/addons/abc_alcedo_ai":
+                return {"installed": True, "update_available": True, "version_latest": "0.2.0"}
+            if path.endswith("/update") and busy["n"]:
+                busy["n"] -= 1
+                raise builtin_ai.SupervisorError(
+                    f"{path}: Another job is running for job group container_app_abc_alcedo_ai"
+                )
+            return {"state": "stopped", "options": {}}
+
+    async def no_sleep(_s):
+        return None
+
+    monkeypatch.setattr(builtin_ai.asyncio, "sleep", no_sleep)
+    ai = Fake()
+    asyncio.run(ai._run("standard"))
+    assert ai.job == {"state": "idle", "size": "standard"}
+    assert calls.count(("POST", "/store/addons/abc_alcedo_ai/update")) == 3
+    assert ("POST", "/addons/abc_alcedo_ai/start") in calls

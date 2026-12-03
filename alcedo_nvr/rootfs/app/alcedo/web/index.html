@@ -1259,9 +1259,9 @@ async function aiGuide() {
     if (!body.isConnected) return;
     a.size = "standard";
     const ready = () => { a.url = st.url; a.provider = "openai"; a.model = st.model; go(3); };
-    const busy = () => st.job && ["installing", "starting"].includes(st.job.state);
+    const busy = () => st.job && ["installing", "updating", "starting"].includes(st.job.state);
     const running = () => st.installed && st.state === "started" && st.health;
-    if (busy() || running()) return progress();
+    if (busy() || (running() && !st.update_available)) return progress();
     if (st.direct && !st.reachable) {
       // Alcedo may not install apps here: the user installs Alcedo AI, Alcedo finds it by itself
       body.innerHTML = `<div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
@@ -1282,7 +1282,7 @@ async function aiGuide() {
       <div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
         <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
       <div class="note small">Installing downloads the AI engine (about 300 MB), the first start then the model (2.8 GB). Depending on your internet connection this takes a few minutes. You can close this window meanwhile.</div>`;
-    nav(0, st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
+    nav(0, st.update_available ? "Update Alcedo AI" : st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
       ev.currentTarget.disabled = true;
       try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
       st = await api("ui/ai/builtin").catch(() => st);
@@ -1291,14 +1291,16 @@ async function aiGuide() {
     function progress() {
       const h = st.health || {}, job = st.job || {};
       let text = "Starting Alcedo AI …", pct = null, bad = "", log = "";
-      if (job.state === "installing") text = "Installing Alcedo AI – downloading the AI engine …";
+      if (job.waiting) text = "Home Assistant is still busy with Alcedo AI (installing or updating it) – Alcedo waits …";
+      else if (job.state === "installing") text = "Installing Alcedo AI – downloading the AI engine …";
+      else if (job.state === "updating") text = "Updating Alcedo AI – downloading the new AI engine …";
       else if (job.state === "error") { bad = job.error || "setup failed"; log = job.log; }
       else if (st.problem) { bad = st.problem; log = st.log; }
       else if (h.status === "downloading") { pct = h.total ? Math.round(h.completed / h.total * 100) : 0; text = `Downloading ${esc(h.model || "the model")} – ${(h.completed / 1e9).toFixed(1)} of ${(h.total / 1e9).toFixed(1)} GB`; }
       else if (h.status === "error") bad = `${h.detail || "unknown error"} – Alcedo AI tries again by itself.`;
       else if (h.status === "loading") text = "Loading the model into memory …";
       else if (h.status === "ready") text = "";
-      if (h.status === "ready" && job.state !== "installing" && job.state !== "starting") {
+      if (h.status === "ready" && !["installing", "updating", "starting"].includes(job.state)) {
         clearInterval(polling);
         body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">Alcedo AI is ready</b>
           <div class="muted">${esc(SIZES[st.size || a.size]?.d || "")}</div></div></div>`;
