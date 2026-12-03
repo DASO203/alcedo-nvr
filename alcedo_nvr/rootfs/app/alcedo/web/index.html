@@ -294,6 +294,8 @@
   .stage.fs, .stage:fullscreen { position: fixed; inset: 0; z-index: 90; border-radius: 0; }
   .stage.fs img.live, .stage:fullscreen img.live { max-height: 100vh; height: 100vh; }
   @media (max-width: 860px) { .cv { grid-template-columns: 1fr; } .cv .side { border-left: 0; } }
+  .live-err { position: absolute; left: 10px; right: 10px; bottom: 44px; padding: 6px 10px; border-radius: 8px; background: rgba(120, 20, 20, .85); color: #fff; font-size: 12px; z-index: 2; pointer-events: none; }
+  pre.log { margin: 8px 0 0; padding: 8px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11px; background: rgba(0,0,0,.25); border-radius: 8px; }
   .pad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 6px; justify-content: center; }
   .pad button { border: 1px solid var(--stroke); background: var(--surface-2); border-radius: 17px; display: grid; place-items: center; color: var(--fg);
     touch-action: none; user-select: none; -webkit-user-select: none; transition: background .12s, transform .1s; }
@@ -526,6 +528,12 @@ function startLive(root) {
     ws.binaryType = "blob";
     img._ws = ws;
     ws.onmessage = ev => {
+      if (typeof ev.data === "string") {        // no picture: show ffmpeg's reason on the image
+        let msg = ""; try { msg = JSON.parse(ev.data).error || ""; } catch { /* ignore */ }
+        liveError(img, msg ? `No live picture: ${msg}` : "");
+        return;
+      }
+      liveError(img, "");
       const url = URL.createObjectURL(ev.data), old = img._blob;
       img._blob = url; img.src = url; img.style.opacity = 1;
       if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
@@ -537,6 +545,14 @@ function startLive(root) {
     };
   });
 }
+function liveError(img, text) {
+  const host = img.parentElement;
+  let el = host && host.querySelector(":scope > .live-err");
+  if (!text) { if (el) el.remove(); return; }
+  if (!host) return;
+  if (!el) { el = document.createElement("div"); el.className = "live-err"; host.appendChild(el); }
+  el.textContent = text;
+}
 function stopTiles(root) { $$("img[data-live]", root || document).forEach(img => { const ws = img._ws; img._ws = null; if (ws) ws.close(); }); }
 function tileHtml(c, live) {
   const cap = CAPTURE[c.capture] || CAPTURE.both;
@@ -544,6 +560,7 @@ function tileHtml(c, live) {
   const isLive = live && c.live;
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}">
     <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${snapUrl(c)}" alt="" onerror="this.style.opacity=0">
+    ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
       ${(c.masks_active || []).length ? `<span class="badge mask">${icon("mask")} ${c.masks_active.length}</span>` : ""}
@@ -1236,6 +1253,7 @@ async function aiGuide() {
   const SIZES = {
     standard: { t: "Standard", d: "Qwen2.5-VL 3B · 2.8 GB download · needs 8 GB RAM · recognises scenes well" },
   };
+  const logHtml = log => log ? `<pre class="log">${esc(log)}</pre>` : "";
   async function builtin() {
     let st = await api("ui/ai/builtin").catch(err => ({ error: err.message }));
     if (!body.isConnected) return;
@@ -1260,9 +1278,10 @@ async function aiGuide() {
     }
     body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up.</div>
       ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
+      ${st.problem ? `<div class="note bad">${esc(st.problem)}${logHtml(st.log)}</div>` : ""}
       <div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
         <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
-      <div class="note small">The first installation builds the AI engine for your system once. This takes a few minutes – on a Raspberry Pi up to half an hour. You can close this window meanwhile.</div>`;
+      <div class="note small">Installing downloads the AI engine (about 300 MB), the first start then the model (2.8 GB). Depending on your internet connection this takes a few minutes. You can close this window meanwhile.</div>`;
     nav(0, st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
       ev.currentTarget.disabled = true;
       try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
@@ -1271,11 +1290,12 @@ async function aiGuide() {
     });
     function progress() {
       const h = st.health || {}, job = st.job || {};
-      let text = "Starting Alcedo AI …", pct = null, bad = "";
-      if (job.state === "installing") text = "Installing Alcedo AI – the AI engine is built for your system once. This takes a few minutes …";
-      else if (job.state === "error") bad = job.error || "setup failed";
+      let text = "Starting Alcedo AI …", pct = null, bad = "", log = "";
+      if (job.state === "installing") text = "Installing Alcedo AI – downloading the AI engine …";
+      else if (job.state === "error") { bad = job.error || "setup failed"; log = job.log; }
+      else if (st.problem) { bad = st.problem; log = st.log; }
       else if (h.status === "downloading") { pct = h.total ? Math.round(h.completed / h.total * 100) : 0; text = `Downloading ${esc(h.model || "the model")} – ${(h.completed / 1e9).toFixed(1)} of ${(h.total / 1e9).toFixed(1)} GB`; }
-      else if (h.status === "error") bad = h.detail || "download failed – Alcedo AI tries again by itself";
+      else if (h.status === "error") bad = `${h.detail || "unknown error"} – Alcedo AI tries again by itself.`;
       else if (h.status === "loading") text = "Loading the model into memory …";
       else if (h.status === "ready") text = "";
       if (h.status === "ready" && job.state !== "installing" && job.state !== "starting") {
@@ -1285,7 +1305,7 @@ async function aiGuide() {
         nav(0, "Next", ready);
         return;
       }
-      body.innerHTML = bad ? `<div class="note bad">${esc(bad)}</div>`
+      body.innerHTML = bad ? `<div class="note bad">${esc(bad)}${logHtml(log)}</div>`
         : `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>${text}</b>
           ${pct !== null ? `<div class="bar-p" style="width:min(420px,90%)"><i style="width:${pct}%"></i></div><span class="muted small">${pct} %</span>` : ""}</div>`;
       nav(0, bad ? "Try again" : null, async () => { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }).catch(() => {}); st = await api("ui/ai/builtin").catch(() => st); progress(); });

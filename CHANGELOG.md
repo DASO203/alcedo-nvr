@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.6 - 2026-12-03
+
+- **Why a camera shows no picture**: instead of a black tile, Alcedo now shows the reason on the picture - e.g. *401 Unauthorized* (the stream needs a user name and password), *no picture within 40 s* or a connection error. This applies to the still pictures and to the live view, and the reason is also in the app log.
+- **Ring (wired) live view**: ring-mqtt only starts a Ring stream when someone asks for it, which can take more than 15 seconds. Alcedo gave up after 15 seconds and asked again - so the stream was never ready. Alcedo now waits up to 40 seconds for the first picture.
+- **Alcedo AI setup errors are explained**: the AI guide shows the reason and the last lines of the Alcedo AI log when the installation or the AI engine fails (e.g. not enough memory). An install request that ends early is no longer reported as a failure while Home Assistant is still installing.
+- Needs **Alcedo AI 0.2.0**: it no longer builds the AI engine on your system (which took long and could fail on small systems), but uses the prebuilt engine.
+
 ## 0.8.5 - 2026-12-03
 
 - **Access to Home Assistant's Supervisor**: the base image starts the app through s6-overlay, which may not pass the Supervisor token on to Alcedo. Then Alcedo could not install *Alcedo AI*, not remove cameras from its app options and not announce itself to Home Assistant. The token is now also read from s6's copy of the environment.

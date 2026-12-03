@@ -522,7 +522,7 @@ class Api:
         try:
             data = await self.app.snapshot(cam, masked=not raw)
         except Exception as err:
-            raise web.HTTPServiceUnavailable(text=type(err).__name__) from err
+            raise web.HTTPServiceUnavailable(text=str(err) or type(err).__name__) from err
         return web.Response(
             body=data, content_type="image/jpeg", headers={"Cache-Control": "no-store"}
         )

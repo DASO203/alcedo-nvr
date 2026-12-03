@@ -15,6 +15,7 @@ import itertools
 import logging
 import os
 from pathlib import Path
+import re
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +85,14 @@ def recording_ranges(
         else:
             ranges.append([seg.start, seg_end])
     return [(max(a, start), min(b, end)) for a, b in ranges]
+
+
+def ffmpeg_reason(stderr: bytes | str, fallback: str) -> str:
+    """Last meaningful ffmpeg error line, without "[rtsp @ 0x..]" and credentials."""
+    text = stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    last = re.sub(r"^\[[^\]]*\]\s*", "", lines[-1]) if lines else fallback
+    return ffmpeg_redacted([last or fallback])
 
 
 def ffmpeg_redacted(args: list[str]) -> str:
@@ -223,7 +232,7 @@ class Recorder:
             backoff = min(backoff * 2, 60)
 
 
-async def grab_frame(url: str, timeout: float = 25) -> bytes:
+async def grab_frame(url: str, timeout: float = 40) -> bytes:
     """Grab one JPEG frame from an RTSP stream."""
     args = [
         FFMPEG,
@@ -246,15 +255,15 @@ async def grab_frame(url: str, timeout: float = 25) -> bytes:
         "pipe:1",
     ]
     proc = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     try:
-        data, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        data, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         proc.kill()
-        raise
+        raise TimeoutError(f"no picture within {timeout:.0f} s") from None
     if not data:
-        raise RuntimeError("no frame received")
+        raise RuntimeError(ffmpeg_reason(err, "no frame received"))
     return data
 
 

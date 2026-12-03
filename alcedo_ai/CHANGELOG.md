@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-03
+
+- **No more building on your system**: the AI engine (llama.cpp server) now comes prebuilt from the official llama.cpp image for amd64 and arm64. Installing takes about as long as downloading ~300 MB instead of compiling for a long time - which could also fail on systems with little memory.
+- **Errors are reported**: if the AI engine stops (e.g. not enough memory), Alcedo AI keeps answering on port 8080 with the reason - Alcedo shows it in its AI guide - and starts the engine again a little later. The log shows the free memory at start.
+
 ## 0.1.0 - 2026-12-02
 
 - First release: built-in local AI for Alcedo NVR. llama.cpp server with a small vision model (Qwen2.5-VL 3B; a smaller model was tested and left out because its answers were unusable), downloaded on the first start with progress on `/health`. Installed and started from the Alcedo AI guide.

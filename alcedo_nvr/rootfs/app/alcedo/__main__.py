@@ -124,6 +124,7 @@ class AlcedoApp:
         self.last_images: dict[str, bytes] = {}
         self._image_at: dict[str, float] = {}  # when last_images was taken
         self._grabs: dict[str, asyncio.Task[bytes]] = {}  # running RTSP frame grabs
+        self.picture_errors: dict[str, str] = {}  # last snapshot error per camera
         self._workers: list[Any] = []
         self.started = time.time()
 
@@ -163,7 +164,13 @@ class AlcedoApp:
         return task
 
     async def _take_snapshot(self, cam: CameraConfig) -> bytes:
-        data = await fetch_snapshot(self.session, cam, grab_frame)
+        try:
+            data = await fetch_snapshot(self.session, cam, grab_frame)
+        except Exception as err:
+            # shown on the camera tile: why there is no picture
+            self.picture_errors[cam.id] = str(err) or type(err).__name__
+            raise
+        self.picture_errors.pop(cam.id, None)
         masks = self.active_masks(cam.id)
         if masks:
             data = await mask_jpeg(data, masks)
@@ -326,6 +333,7 @@ class AlcedoApp:
                     if pos is None
                     else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
                     "live": not cam.battery_saving or active is not None,
+                    "picture_error": self.picture_errors.get(cam.id),
                 }
             )
         return {

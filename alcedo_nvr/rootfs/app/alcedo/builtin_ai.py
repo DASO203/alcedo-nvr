@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import socket
 from typing import Any
 
@@ -23,6 +24,7 @@ COMPANION = "alcedo_ai"
 PORT = 8080
 MODEL_ALIAS = "alcedo-ai"  # model name the companion's server answers to
 SIZES = ("standard",)
+ANSI = re.compile(r"\x1b\[[0-9;]*m")  # colour codes in app logs
 
 
 NO_SUPERVISOR = (
@@ -85,6 +87,26 @@ class BuiltinAI:
             raise SupervisorError(f"{path}: {message or resp.status}")
         return data.get("data") or {}
 
+    async def logs(self, slug: str, lines: int = 12) -> str:
+        """Last lines of an app's log (best effort, "" if the Supervisor refuses)."""
+        try:
+            async with self._session.get(
+                f"{SUPERVISOR}/addons/{slug}/logs",
+                headers={
+                    "Authorization": f"Bearer {supervisor_token()}",
+                    "Accept": "text/plain",
+                    "Range": f"entries=:-{lines}:",
+                },
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status != 200:
+                    return ""
+                text = await resp.text(errors="replace")
+        except (TimeoutError, aiohttp.ClientError):
+            return ""
+        out = [ANSI.sub("", ln).rstrip() for ln in text.splitlines() if ln.strip()]
+        return "\n".join(out[-lines:])
+
     async def remove_option_camera(self, name: str) -> None:
         """Drop a camera from this app's own options (the Supervisor rewrites options.json)."""
         me = await self._call("GET", "/addons/self/info")
@@ -136,6 +158,10 @@ class BuiltinAI:
         out["size"] = (info.get("options") or {}).get("model", "standard")
         if out["state"] == "started":
             out["health"] = await self._health(out["url"])
+        elif self.job.get("state") not in ("installing", "starting"):
+            # installed but not running (stopped, crashed): say why
+            out["problem"] = f"Alcedo AI is {out['state'] or 'not running'}."
+            out["log"] = await self.logs(slug)
         return out
 
     async def _direct_status(self, out: dict[str, Any]) -> dict[str, Any]:
@@ -185,7 +211,7 @@ class BuiltinAI:
                 _LOGGER.info(
                     "Installing %s (the AI engine is built once, this takes a while)", slug
                 )
-                await self._call("POST", f"/store/addons/{slug}/install", timeout=3600)
+                await self._install(slug)
             self.job["state"] = "starting"
             info = await self._call("GET", f"/addons/{slug}/info")
             options = {**(info.get("options") or {}), "model": size}
@@ -196,4 +222,38 @@ class BuiltinAI:
             _LOGGER.info("Alcedo AI (%s) started", size)
         except SupervisorError as err:
             _LOGGER.warning("Built-in AI could not be set up: %s", err)
-            self.job = {"state": "error", "size": size, "error": str(err)}
+            log = await self.logs(self._slug) if self._slug else ""
+            self.job = {"state": "error", "size": size, "error": explain(str(err)), "log": log}
+
+    async def _install(self, slug: str) -> None:
+        """Install through the Supervisor; a dropped request is not a failure by itself.
+
+        The Supervisor keeps installing when the HTTP request ends early (time
+        out, Alcedo restarted the cameras ...), so the store is asked again.
+        """
+        try:
+            await self._call("POST", f"/store/addons/{slug}/install", timeout=3600)
+            return
+        except SupervisorError as err:
+            first = err
+        for _ in range(120):  # up to 30 more minutes
+            store = await self._call("GET", f"/store/addons/{slug}")
+            if store.get("installed"):
+                return
+            if "timeout" not in str(first).lower():
+                raise first  # a real refusal (e.g. the build failed)
+            await asyncio.sleep(15)
+        raise first
+
+
+def explain(error: str) -> str:
+    """Make the Supervisor's generic messages a bit more useful."""
+    low = error.lower()
+    if "supervisor logs" in low or "unknown error" in low:
+        return (
+            f"{error} - the Home Assistant Supervisor did not say more; its log "
+            "(Settings > System > Logs > Supervisor) has the details."
+        )
+    if "timeout" in low:
+        return f"{error} - Home Assistant did not answer in time."
+    return error

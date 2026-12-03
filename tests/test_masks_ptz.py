@@ -657,3 +657,39 @@ def test_reload_is_debounced():
         assert app.reload_requested.is_set()
 
     asyncio.run(run())
+
+
+def test_live_reports_why_there_is_no_picture(monkeypatch):
+    """ffmpeg's reason (e.g. 401) reaches the viewer instead of a silent black tile."""
+    import asyncio
+    import sys
+
+    from alcedo import live as live_mod
+
+    script = (
+        "import sys; sys.stderr.write('[rtsp @ 0x55] method DESCRIBE failed: "
+        "401 Unauthorized\\n'); sys.exit(1)"
+    )
+    monkeypatch.setattr(
+        live_mod.LiveStreams, "args", lambda self, url, masks, width: [sys.executable, "-c", script]
+    )
+
+    async def first() -> object:
+        frames = live_mod.LiveStreams().frames("rtsp://u:p@h/x", lambda: (), 640)
+        try:
+            return await frames.__anext__()
+        finally:
+            await frames.aclose()
+
+    assert asyncio.run(first()) == "method DESCRIBE failed: 401 Unauthorized"
+
+
+def test_ffmpeg_reason_is_readable_and_redacted():
+    from alcedo.media import ffmpeg_reason
+
+    err = (
+        b"[rtsp @ 0x55aa] something\n[in#0 @ 0x1] Error opening input: rtsp://u:geheim@h:8554/x\n\n"
+    )
+    reason = ffmpeg_reason(err, "fallback")
+    assert reason == "Error opening input: rtsp://***@h:8554/x" and "geheim" not in reason
+    assert ffmpeg_reason(b"", "no frame received") == "no frame received"

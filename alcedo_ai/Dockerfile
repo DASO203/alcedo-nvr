@@ -1,29 +1,15 @@
 ARG BUILD_FROM
-
-# ---------------------------------------------------------------- AI engine
-# llama.cpp is built once on your system (a few minutes), optimised for its CPU.
-FROM ${BUILD_FROM} AS engine
-ARG LLAMA_CPP_TAG=b12921
-RUN apk add --no-cache build-base cmake git linux-headers
-RUN git clone --depth 1 --branch "${LLAMA_CPP_TAG}" https://github.com/ggml-org/llama.cpp /src \
-    && cmake -S /src -B /src/build \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DBUILD_SHARED_LIBS=OFF \
-        -DGGML_NATIVE=ON \
-        -DLLAMA_OPENSSL=OFF \
-        -DLLAMA_BUILD_TESTS=OFF \
-        -DLLAMA_BUILD_EXAMPLES=OFF \
-        -DLLAMA_BUILD_SERVER=ON \
-    && cmake --build /src/build --target llama-server -j"$(nproc)" \
-    && strip /src/build/bin/llama-server
-
-# ---------------------------------------------------------------- app
+# The AI engine (llama.cpp's server) comes prebuilt for amd64 and arm64 from the
+# official llama.cpp image - nothing is compiled on your system, installing takes
+# about as long as downloading ~300 MB.
 FROM ${BUILD_FROM}
-RUN apk add --no-cache libstdc++ libgomp
-COPY --from=engine /src/build/bin/llama-server /usr/local/bin/llama-server
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY rootfs /
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1 PATH=/app:$PATH
 HEALTHCHECK --interval=60s --timeout=5s --start-period=120s \
   CMD python3 -c "import socket; socket.create_connection(('127.0.0.1', 8080), 3)"
-CMD ["python3", "/app/run.py"]
+ENTRYPOINT ["python3", "/app/run.py"]
+CMD []

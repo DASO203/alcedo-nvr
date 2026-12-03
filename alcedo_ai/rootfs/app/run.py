@@ -6,6 +6,8 @@ Port 8080 (only inside Home Assistant's network):
   (Alcedo NVR shows it in its AI guide)
 * afterwards ``llama-server`` takes over the port: OpenAI-compatible
   ``/v1/chat/completions`` with pictures, ``/health`` = 200 when ready
+* if the engine stops (e.g. not enough memory), ``/health`` answers 503 with
+  the reason and the engine is started again a little later
 
 Only Python's standard library is used. Models come from Hugging Face
 (ggml-org, GGUF + multimodal projector) and are kept in /data/models.
@@ -18,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import threading
 import time
 import urllib.error
@@ -125,6 +128,59 @@ def prepare(model_key: str) -> list[Path]:
     return paths
 
 
+def free_memory_gb() -> float | None:
+    """MemAvailable from /proc/meminfo (None when unknown)."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1e6
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def engine_error(code: int, lines: list[str]) -> str:
+    """Readable reason why llama-server stopped."""
+    text = " ".join(lines[-40:]).lower()
+    free = free_memory_gb()
+    ram = f" ({free:.1f} GB RAM free)" if free is not None else ""
+    if code in (-9, 137) or "out of memory" in text or "failed to allocate" in text:
+        return f"the AI engine ran out of memory{ram} - the model needs about 4 GB"
+    if code in (-4, 132) or "illegal instruction" in text:
+        return "the AI engine does not run on this processor (illegal instruction)"
+    useful = [ln for ln in lines if ln.strip()]
+    last = useful[-1].strip() if useful else "no output"
+    return f"the AI engine stopped (exit code {code}): {last[:300]}"
+
+
+def status_server() -> http.server.ThreadingHTTPServer:
+    """Answers /health with the progress or the error (port 8080)."""
+    for _ in range(30):
+        try:
+            server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), StatusHandler)
+            break
+        except OSError:  # port still held by the engine that just stopped
+            time.sleep(1)
+    else:
+        raise SystemExit("port 8080 is in use")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def run_engine(args: list[str]) -> tuple[int, list[str]]:
+    """Run llama-server, mirror its output to the log, keep the last lines."""
+    lines: list[str] = []
+    proc = subprocess.Popen(  # noqa: S603 - fixed arguments
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        lines.append(line.rstrip())
+        del lines[:-60]
+    return proc.wait(), lines
+
+
 def main() -> None:
     try:
         options = json.loads((DATA / "options.json").read_text(encoding="utf-8"))
@@ -133,9 +189,12 @@ def main() -> None:
     model_key = options.get("model") if options.get("model") in MODELS else "standard"
     threads = int(options.get("threads") or 0) or (os.cpu_count() or 4)
 
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), StatusHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    log(f"Alcedo AI starting with {MODELS[model_key]['label']}, {threads} thread(s)")
+    server = status_server()
+    free = free_memory_gb()
+    log(
+        f"Alcedo AI starting with {MODELS[model_key]['label']}, {threads} thread(s)"
+        + (f", {free:.1f} GB RAM free" if free is not None else "")
+    )
 
     delay = 30
     while True:
@@ -148,11 +207,8 @@ def main() -> None:
             time.sleep(delay)
             delay = min(delay * 2, 600)
 
-    STATE.update(status="loading", error=None)
-    server.shutdown()
-    server.server_close()
     args = [
-        "llama-server",
+        shutil.which("llama-server") or "llama-server",
         "-m", str(model),
         "--mmproj", str(mmproj),
         "--alias", ALIAS,
@@ -163,8 +219,21 @@ def main() -> None:
         "-t", str(threads),
         "--no-webui",
     ]  # fmt: skip
-    log("Starting the AI engine: " + " ".join(args))
-    os.execvp("llama-server", args)
+    delay = 30
+    while True:
+        STATE.update(status="loading", error=None)
+        server.shutdown()
+        server.server_close()
+        log("Starting the AI engine: " + " ".join(args))
+        started = time.time()
+        code, lines = run_engine(args)
+        # the engine stopped: tell Alcedo why (instead of silently disappearing)
+        reason = engine_error(code, lines)
+        log(f"AI engine stopped: {reason} - trying again in {delay} s")
+        STATE.update(status="error", error=reason)
+        server = status_server()
+        time.sleep(delay)
+        delay = 30 if time.time() - started > 3600 else min(delay * 2, 900)
 
 
 if __name__ == "__main__":

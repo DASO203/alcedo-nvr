@@ -23,12 +23,14 @@ import logging
 from aiohttp import WSMsgType, web
 
 from .masks import Mask, drawbox_filter
-from .media import FFMPEG, ffmpeg_redacted
+from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted
 
 _LOGGER = logging.getLogger(__name__)
 BOUNDARY = "alcedoframe"
 MAX_STREAMS = 8
 FPS = 6
+FIRST_FRAME = 40  # s: Ring (ring-mqtt) starts its stream only when asked - this takes a while
+NEXT_FRAME = 15  # s: a running stream that stalls this long is restarted
 MAX_FRAME = 8 * 1024 * 1024
 
 
@@ -93,8 +95,12 @@ class LiveStreams:
 
     async def frames(
         self, url: str, masks: Callable[[], tuple[Mask, ...]], width: int
-    ) -> AsyncIterator[bytes]:
-        """JPEG frames until the consumer stops (restarts ffmpeg when masks change)."""
+    ) -> AsyncIterator[bytes | str]:
+        """JPEG frames until the consumer stops (restarts ffmpeg when masks change).
+
+        A ``str`` instead of a frame is the reason why ffmpeg got no picture (the
+        web UI shows it); ffmpeg is then started again.
+        """
         failures = 0
         while failures < 5:
             current = masks()
@@ -105,11 +111,16 @@ class LiveStreams:
             )
             assert proc.stdout is not None and proc.stderr is not None
             sent = False
+            error = ""
             try:
                 while True:
                     try:
-                        frame = await asyncio.wait_for(read_mpjpeg_frame(proc.stdout), 15)
-                    except (TimeoutError, ValueError, asyncio.IncompleteReadError):
+                        frame = await asyncio.wait_for(
+                            read_mpjpeg_frame(proc.stdout), NEXT_FRAME if sent else FIRST_FRAME
+                        )
+                    except TimeoutError:
+                        frame, error = None, f"no picture within {FIRST_FRAME} s"
+                    except (ValueError, asyncio.IncompleteReadError):
                         frame = None
                     if frame is None:
                         break
@@ -123,11 +134,11 @@ class LiveStreams:
                 with contextlib.suppress(ProcessLookupError):
                     await proc.wait()
                 if not sent:
-                    err = (await proc.stderr.read()).decode(errors="replace").strip()
-                    last = err.splitlines()[-1] if err else "no picture"
-                    _LOGGER.warning("Live view: %s", ffmpeg_redacted([last]))
+                    error = ffmpeg_reason(await proc.stderr.read(), error or "no picture")
+                    _LOGGER.warning("Live view: %s", error)
             failures = 0 if sent else failures + 1
             if not sent:
+                yield error
                 await asyncio.sleep(2)
 
     def _slot(self) -> None:
@@ -155,6 +166,8 @@ class LiveStreams:
             frames = self.frames(url, masks, width)
             try:
                 async for frame in frames:
+                    if isinstance(frame, str):
+                        continue  # MJPEG has no place for messages
                     await response.write(
                         f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\n"
                         f"Content-Length: {len(frame)}\r\n\r\n".encode()
@@ -193,7 +206,10 @@ class LiveStreams:
                 async for frame in frames:
                     if ws.closed or reader.done():
                         break
-                    await ws.send_bytes(frame)
+                    if isinstance(frame, str):
+                        await ws.send_json({"error": frame})
+                    else:
+                        await ws.send_bytes(frame)
             except (ConnectionResetError, asyncio.CancelledError):
                 pass
             finally:

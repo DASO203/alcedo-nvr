@@ -238,3 +238,63 @@ def test_alcedo_ai_direct_url(monkeypatch):
     assert builtin_ai.direct_url() == "http://a1b2c3d4-alcedo-ai:8080"
     monkeypatch.setattr(builtin_ai.socket, "gethostname", lambda: "my-pc")
     assert builtin_ai.direct_url() is None
+
+
+def test_alcedo_ai_install_survives_dropped_request(monkeypatch):
+    """The Supervisor keeps installing when the long install request times out."""
+    import asyncio
+
+    from alcedo import builtin_ai
+
+    store = {"installed": False}
+    calls = []
+
+    class Fake(builtin_ai.BuiltinAI):
+        async def _call(self, method, path, body=None, timeout=30):
+            calls.append((method, path))
+            if path.endswith("/install"):
+                raise builtin_ai.SupervisorError(f"{path}: TimeoutError")
+            if path.startswith("/store/addons/"):
+                done, store["installed"] = store["installed"], True  # done on the 2nd look
+                return {"installed": done}
+            return {}
+
+    async def no_sleep(_s):
+        return None
+
+    monkeypatch.setattr(builtin_ai.asyncio, "sleep", no_sleep)
+    asyncio.run(Fake()._install("abc_alcedo_ai"))
+    assert calls.count(("GET", "/store/addons/abc_alcedo_ai")) == 2
+
+    class Refused(Fake):
+        async def _call(self, method, path, body=None, timeout=30):
+            if path.endswith("/install"):
+                raise builtin_ai.SupervisorError(f"{path}: build failed")
+            return {"installed": False}
+
+    with pytest.raises(builtin_ai.SupervisorError, match="build failed"):
+        asyncio.run(Refused()._install("abc_alcedo_ai"))
+    assert "Supervisor" in builtin_ai.explain("x: An unknown error occurred")
+
+
+def test_alcedo_ai_status_explains_stopped_app(monkeypatch):
+    import asyncio
+
+    from alcedo import builtin_ai
+
+    monkeypatch.setattr(builtin_ai, "supervisor_token", lambda: "t")
+
+    class Fake(builtin_ai.BuiltinAI):
+        async def _call(self, method, path, body=None, timeout=30):
+            if path == "/addons/self/info":
+                return {"slug": "abc_alcedo_nvr"}
+            if path.startswith("/store/"):
+                return {"installed": True, "version": "0.2.0"}
+            return {"state": "stopped", "options": {"model": "standard"}}
+
+        async def logs(self, slug, lines=12):
+            return "AI engine stopped: out of memory"
+
+    st = asyncio.run(Fake().status())
+    assert st["slug"] == "abc_alcedo_ai" and st["state"] == "stopped"
+    assert st["problem"] == "Alcedo AI is stopped." and "out of memory" in st["log"]
