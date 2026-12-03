@@ -16,6 +16,7 @@ from alcedo.api import Api
 from alcedo.builtin_ai import BuiltinAI
 from alcedo.config import parse_options, redact
 from alcedo.managed import ManagedCameras, validate_camera
+from alcedo.settings import Settings
 
 REOLINK = {
     "name": "Einfahrt",
@@ -84,7 +85,8 @@ class FakeApp:
         self.cfg = parse_options({"cameras": [{"name": "Alt", "rtsp_main": "rtsp://a/1"}]})
         self.cameras = {c.id: c for c in self.cfg.cameras}
         self.reloads = 0
-        self.builtin = BuiltinAI()  # no Supervisor in tests -> option cameras stay
+        self.builtin = BuiltinAI()  # no Supervisor in tests
+        self.settings = Settings(tmp / "settings.json")
 
     def request_reload(self, delay: float = 1.0) -> None:
         self.reloads += 1
@@ -126,9 +128,13 @@ def test_camera_api(tmp_path: Path) -> None:
             app.refresh()
             cams = await (await client.get("/api/cameras", headers=h)).json()
             assert [c["source"] for c in cams] == ["config", "ha"]
-            assert (await client.delete("/api/cameras/alt", headers=h)).status == 409
             r = await client.delete(f"/api/cameras/{cams[1]['id']}", headers=h)
             assert r.status == 200 and app.reloads == 2 and app.managed.load() == []
+            # option camera without Supervisor access: Alcedo stops using it
+            assert (await client.delete("/api/cameras/alt", headers=h)).status == 200
+            assert app.settings.load()["removed"] == ["Alt"] and app.reloads == 3
+            opts = {"cameras": [{"name": "Alt", "rtsp_main": "rtsp://a/1"}]}
+            assert parse_options(opts, [], app.settings.load()).cameras == ()
         finally:
             await client.close()
 

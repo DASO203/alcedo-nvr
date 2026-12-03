@@ -9,12 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 from typing import Any
 
 import aiohttp
+
+from .supervisor import supervisor_token
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT = aiohttp.ClientTimeout(total=4)
@@ -111,7 +112,7 @@ async def model_has_vision(session: aiohttp.ClientSession, url: str, name: str) 
 
 async def _supervisor_candidates(session: aiohttp.ClientSession) -> list[str]:
     """Running apps (add-ons) with "ollama" in their name -> their host name."""
-    token = os.environ.get("SUPERVISOR_TOKEN")
+    token = supervisor_token()
     if not token:
         return []
     try:

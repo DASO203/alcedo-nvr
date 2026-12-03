@@ -270,7 +270,8 @@ def parse_options(
     extras = settings.get("cameras") or {}
     cameras: list[CameraConfig] = []
     used: set[str] = set()
-    raws = [(raw, "config") for raw in data.get("cameras", [])]
+    removed = set(settings.get("removed") or [])  # removed in the web UI
+    raws = [(raw, "config") for raw in data.get("cameras", []) if raw.get("name") not in removed]
     raws += [(raw, "ha") for raw in managed or []]
     detected = settings.get("detected") or {}
     for raw, source in raws:

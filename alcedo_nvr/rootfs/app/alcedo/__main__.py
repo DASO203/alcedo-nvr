@@ -7,7 +7,6 @@ import contextlib
 from datetime import datetime
 import json
 import logging
-import os
 from pathlib import Path
 import secrets
 import signal
@@ -43,6 +42,7 @@ from .ptz import OrientationTracker, PtzController, controller_for
 from .settings import Settings
 from .sources import ReolinkPoller, fetch_snapshot
 from .storage import Retention, disk_percent
+from .supervisor import supervisor_token
 from .timelapse import TimelapseBuilder
 
 _LOGGER = logging.getLogger("alcedo")
@@ -399,7 +399,7 @@ class AlcedoApp:
 
     async def _announce(self) -> None:
         """Tell Home Assistant (via Supervisor discovery) where the API is."""
-        token = os.environ.get("SUPERVISOR_TOKEN")
+        token = supervisor_token()
         if not token:
             return
         try:

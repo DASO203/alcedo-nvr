@@ -102,7 +102,7 @@ def test_validate_llm():
 
 def test_settings_roundtrip_and_parse(tmp_path):
     store = Settings(tmp_path / "settings.json")
-    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}, "order": []}
+    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
     store.update_llm({"enabled": True, "url": "http://ai:11434", "model": "gemma3:4b"})
     store.update_camera(
         "einfahrt",

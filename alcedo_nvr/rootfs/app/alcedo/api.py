@@ -726,15 +726,15 @@ class Api:
     async def camera_remove(self, request: web.Request) -> web.Response:
         cam = self._camera(request)
         if cam.source != "ha":
-            # camera from the app options: Alcedo removes it there itself
-            if not self.app.builtin.available:
-                raise web.HTTPConflict(text="This camera is configured in the app options.")
+            # camera from the app options: remove it there; if Alcedo may not
+            # change its options, it just stops using the camera
             try:
+                if not self.app.builtin.available:
+                    raise SupervisorError("no access to the Supervisor")
                 await self.app.builtin.remove_option_camera(cam.name)
             except SupervisorError as err:
-                # not 502: the web UI repeats 502 answers (those mean "app restarting")
-                _LOGGER.error("Removing %s from the app options failed: %s", cam.name, err)
-                raise web.HTTPConflict(text=f"The app options could not be changed ({err})") from err
+                _LOGGER.info("%s stays in the app options (%s) - hidden instead", cam.name, err)
+                await asyncio.to_thread(self.app.settings.hide_option_camera, cam.name)
         else:
             await asyncio.to_thread(self.app.managed.remove, cam.name)
         _LOGGER.info("Camera %s removed", cam.name)

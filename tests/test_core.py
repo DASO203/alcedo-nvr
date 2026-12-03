@@ -215,3 +215,26 @@ def test_remove_option_camera():
     )
     with pytest.raises(SupervisorError):
         asyncio.run(ai.remove_option_camera("Nope"))
+
+
+def test_supervisor_token_from_s6_environment(tmp_path, monkeypatch):
+    """s6-overlay may not pass the environment on - the token is read from its copy."""
+    from alcedo import supervisor
+
+    monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
+    monkeypatch.delenv("HASSIO_TOKEN", raising=False)
+    monkeypatch.setattr(supervisor, "ENV_DIRS", (tmp_path,))
+    assert supervisor.supervisor_token() == ""
+    (tmp_path / "SUPERVISOR_TOKEN").write_text("abc\n", encoding="utf-8")
+    assert supervisor.supervisor_token() == "abc"
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "env")
+    assert supervisor.supervisor_token() == "env"
+
+
+def test_alcedo_ai_direct_url(monkeypatch):
+    from alcedo import builtin_ai
+
+    monkeypatch.setattr(builtin_ai.socket, "gethostname", lambda: "a1b2c3d4-alcedo-nvr")
+    assert builtin_ai.direct_url() == "http://a1b2c3d4-alcedo-ai:8080"
+    monkeypatch.setattr(builtin_ai.socket, "gethostname", lambda: "my-pc")
+    assert builtin_ai.direct_url() is None

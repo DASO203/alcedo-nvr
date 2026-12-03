@@ -186,12 +186,15 @@ class Settings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"llm": {}, "cameras": {}, "detected": {}, "order": []}
+            return {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
         if not isinstance(data, dict):
-            return {"llm": {}, "cameras": {}, "detected": {}, "order": []}
-        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}, "order": []}
+            return {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
+        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
         with contextlib.suppress(ValueError):
             out["order"] = validate_order(data.get("order") or [])
+        removed = data.get("removed")
+        if isinstance(removed, list):
+            out["removed"] = [str(n)[:64] for n in removed[:128]]
         for name, raw in (data.get("detected") or {}).items():
             with contextlib.suppress(ValueError):
                 out["detected"][str(name)] = validate_detected(raw)
@@ -213,6 +216,13 @@ class Settings:
     def set_detected(self, name: str, found: dict[str, Any]) -> None:
         data = self.load()
         data["detected"][name] = validate_detected(found)
+        self._save(data)
+
+    def hide_option_camera(self, name: str) -> None:
+        """Camera from the app options that the user removed in the web UI."""
+        data = self.load()
+        if name not in data["removed"]:
+            data["removed"].append(name)
         self._save(data)
 
     def set_order(self, order: Any) -> list[str]:

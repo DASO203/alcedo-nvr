@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
+import socket
 from typing import Any
 
 import aiohttp
+
+from .supervisor import supervisor_token
 
 _LOGGER = logging.getLogger(__name__)
 SUPERVISOR = "http://supervisor"
@@ -21,6 +23,24 @@ COMPANION = "alcedo_ai"
 PORT = 8080
 MODEL_ALIAS = "alcedo-ai"  # model name the companion's server answers to
 SIZES = ("standard",)
+
+
+NO_SUPERVISOR = (
+    'Alcedo may not install apps on this system. Install the app "Alcedo AI" '
+    "(same repository as Alcedo NVR) and start it - Alcedo then uses it by itself."
+)
+
+
+def direct_url() -> str | None:
+    """Alcedo AI next to this app, derived from the own host name.
+
+    Apps are reachable under their slug with "-" ("a1b2c3d4-alcedo-nvr"), so
+    the companion from the same repository is "a1b2c3d4-alcedo-ai".
+    """
+    host = socket.gethostname()
+    if not host.endswith("alcedo-nvr"):
+        return None
+    return f"http://{host[: -len('alcedo-nvr')]}alcedo-ai:{PORT}"
 
 
 class SupervisorError(Exception):
@@ -43,12 +63,12 @@ class BuiltinAI:
 
     @property
     def available(self) -> bool:
-        return bool(os.environ.get("SUPERVISOR_TOKEN"))
+        return bool(supervisor_token())
 
     async def _call(
         self, method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 30
     ) -> Any:
-        token = os.environ.get("SUPERVISOR_TOKEN", "")
+        token = supervisor_token()
         try:
             async with self._session.request(
                 method,
@@ -91,7 +111,7 @@ class BuiltinAI:
         """Everything the AI guide needs to show."""
         out: dict[str, Any] = {"available": self.available, "job": dict(self.job)}
         if not self.available:
-            return out
+            return await self._direct_status(out)
         try:
             slug = await self.slug()
             store = await self._call("GET", f"/store/addons/{slug}")
@@ -118,6 +138,17 @@ class BuiltinAI:
             out["health"] = await self._health(out["url"])
         return out
 
+    async def _direct_status(self, out: dict[str, Any]) -> dict[str, Any]:
+        """No Supervisor access: talk to an Alcedo AI that was installed by hand."""
+        url = direct_url()
+        if url is None:
+            return out  # not running as a Home Assistant app
+        out.update(available=True, direct=True, url=url, model=MODEL_ALIAS)
+        out["health"] = await self._health(url)
+        out["installed"] = out["reachable"] = out["health"].get("reachable", False)
+        out["state"] = "started" if out["reachable"] else None
+        return out
+
     async def _health(self, url: str) -> dict[str, Any]:
         """ready | downloading (with progress) | loading | starting | error."""
         try:
@@ -126,15 +157,19 @@ class BuiltinAI:
             ) as resp:
                 data = await resp.json(content_type=None)
                 if resp.status == 200:
-                    return {"status": "ready"}
+                    return {"status": "ready", "reachable": True}
         except (TimeoutError, aiohttp.ClientError, ValueError):
-            return {"status": "starting"}
+            return {"status": "starting", "reachable": False}
         if isinstance(data, dict) and data.get("status") in ("downloading", "error", "starting"):
-            return {k: data.get(k) for k in ("status", "model", "completed", "total", "detail")}
-        return {"status": "loading"}  # llama-server: model is being loaded
+            keys = ("status", "model", "completed", "total", "detail")
+            return {**{k: data.get(k) for k in keys}, "reachable": True}
+        return {"status": "loading", "reachable": True}  # llama-server: loading the model
 
     def start(self, size: str) -> dict[str, Any]:
         """Install (if needed), configure and start the companion in the background."""
+        if not self.available:
+            self.job = {"state": "error", "size": size, "error": NO_SUPERVISOR}
+            return dict(self.job)
         if self._task is not None and not self._task.done():
             return dict(self.job)
         size = size if size in SIZES else "standard"

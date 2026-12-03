@@ -1244,6 +1244,20 @@ async function aiGuide() {
     const busy = () => st.job && ["installing", "starting"].includes(st.job.state);
     const running = () => st.installed && st.state === "started" && st.health;
     if (busy() || running()) return progress();
+    if (st.direct && !st.reachable) {
+      // Alcedo may not install apps here: the user installs Alcedo AI, Alcedo finds it by itself
+      body.innerHTML = `<div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
+          <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
+        <div class="note">Alcedo may not install apps on this system. Install the app <b>Alcedo AI</b> – it is in the same repository as Alcedo NVR – and start it.
+          Alcedo finds it by itself; this page continues as soon as it runs.</div>
+        <div class="scan"><div class="ring"><img src="logo.png" alt=""></div><span class="muted small">Waiting for Alcedo AI …</span></div>`;
+      nav(0, null);
+      polling = setInterval(async () => {
+        const next = await api("ui/ai/builtin").catch(() => null);
+        if (next && next.reachable) { clearInterval(polling); builtin(); }
+      }, 5000);
+      return;
+    }
     body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up.</div>
       ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
       <div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>

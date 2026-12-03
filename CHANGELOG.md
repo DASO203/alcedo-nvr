@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.5 - 2026-12-03
+
+- **Access to Home Assistant's Supervisor**: the base image starts the app through s6-overlay, which may not pass the Supervisor token on to Alcedo. Then Alcedo could not install *Alcedo AI*, not remove cameras from its app options and not announce itself to Home Assistant. The token is now also read from s6's copy of the environment.
+- **Alcedo AI without Supervisor access**: the AI guide always offers *Alcedo AI*. If Alcedo may not install it, the guide asks to install the app *Alcedo AI* and continues by itself as soon as it runs (Alcedo finds it in the network).
+- **Removing cameras from the app options** always works now: if Alcedo may not change its app options, it stops using the camera instead.
+
 ## 0.8.4 - 2026-12-03
 
 - **"Saving failed: Bad Gateway"** when switching a Ring camera to *Wired* (or saving other camera settings): every change restarts the cameras and, for a moment, the app's web server. One *Save* sent several requests, and the later ones hit that restart. Now one *Save* needs fewer requests, several changes in a row cause only one restart, and the web UI repeats requests that hit a restart instead of failing.
