@@ -3,6 +3,7 @@
 ## 0.8.4 - 2026-12-03
 
 - **"Saving failed: Bad Gateway"** when switching a Ring camera to *Wired* (or saving other camera settings): every change restarts the cameras and, for a moment, the app's web server. One *Save* sent several requests, and the later ones hit that restart. Now one *Save* needs fewer requests, several changes in a row cause only one restart, and the web UI repeats requests that hit a restart instead of failing.
+- The same for **removing cameras**: the web UI waits for the restart instead of reporting *Bad Gateway*, and a camera that is already gone counts as removed. If Alcedo cannot change its app options, it now says why.
 
 ## 0.8.3 - 2026-12-03
 

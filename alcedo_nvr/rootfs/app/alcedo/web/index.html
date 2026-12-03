@@ -872,8 +872,9 @@ async function settingsTab(cam, body, sheet) {
   const rm = $("#rm", body);
   if (rm) rm.onclick = async () => {
     if (!confirm(`Remove ${cam.name}? Existing events are kept until the end of the retention time.`)) return;
-    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} removed`); setTimeout(refresh, 2500); }
-    catch (err) { toast("Removing failed: " + err.message); }
+    rm.disabled = true;
+    try { await api(`ui/cameras/${enc(cam.id)}`, { method: "DELETE" }); sheet.close(); toast(`${cam.name} removed`); setTimeout(refresh, 3000); }
+    catch (err) { rm.disabled = false; if (err.status === 404) { sheet.close(); toast(`${cam.name} removed`); setTimeout(refresh, 3000); return; } toast("Removing failed: " + err.message); }
   };
 }
 function settingsHtml(s) {

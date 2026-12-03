@@ -732,7 +732,9 @@ class Api:
             try:
                 await self.app.builtin.remove_option_camera(cam.name)
             except SupervisorError as err:
-                raise web.HTTPBadGateway(text=f"Removing failed: {err}") from err
+                # not 502: the web UI repeats 502 answers (those mean "app restarting")
+                _LOGGER.error("Removing %s from the app options failed: %s", cam.name, err)
+                raise web.HTTPConflict(text=f"The app options could not be changed ({err})") from err
         else:
             await asyncio.to_thread(self.app.managed.remove, cam.name)
         _LOGGER.info("Camera %s removed", cam.name)
