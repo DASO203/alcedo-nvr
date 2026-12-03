@@ -62,7 +62,7 @@ jobs:
           python-version: "3.13"
       - name: Build the companion (prebuilt llama.cpp image)
         run: |
-          docker build --build-arg BUILD_FROM="$(sed -n 's/^  amd64: //p' alcedo_ai/build.yaml)" -t alcedo-ai alcedo_ai
+          docker build -t alcedo-ai alcedo_ai
           docker run --rm --entrypoint llama-server alcedo-ai --version
           docker run --rm --entrypoint python3 alcedo-ai -c "import ssl, json; print('python ok')"
       - name: Start with the small model
