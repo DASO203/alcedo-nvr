@@ -819,7 +819,7 @@ async function settingsTab(cam, body, sheet) {
   if (!body.isConnected) return;
   const n = (extra.masks || []).length;
   body.innerHTML = `<div class="content">
-    ${managed ? settingsHtml(s) : `<div class="note">This camera comes from the app configuration, so recording and detection are changed there. Pan / tilt and privacy zones are set here.</div>`}
+    ${managed ? settingsHtml(s) : `<div class="note">This camera was set up in an older version of Alcedo. To change recording and detection, press <b>Remove</b> and add it again with <b>Add camera</b> – that takes a few seconds and needs no login if Home Assistant knows the camera.</div>`}
     <div class="glass list">
       <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
@@ -830,7 +830,7 @@ async function settingsTab(cam, body, sheet) {
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div></div>
-    <footer>${managed ? `<button class="btn danger" id="rm">Remove</button>` : ""}<span class="spacer"></span><button class="btn primary" id="save">Save</button></footer>`;
+    <footer><button class="btn danger" id="rm">Remove</button><span class="spacer"></span><button class="btn primary" id="save">Save</button></footer>`;
   if (managed) bindSettings(body, s);
   let ptzMode = extra.ptz || "auto";
   $$("#ptz-mode button", body).forEach(b => { b.onclick = () => { ptzMode = b.dataset.m; $$("#ptz-mode button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
@@ -1387,8 +1387,9 @@ async function aiGuide() {
   const bst = await api("ui/ai/builtin").catch(() => ({}));
   a.builtinAvailable = bst.available !== false;  // hidden only outside Home Assistant
   const usingBuiltin = !!(bst.url && cfg.url === bst.url);
-  a.choice = usingBuiltin || (a.builtinAvailable && !cfg.url) ? "builtin" : "yes";
-  if (usingBuiltin) { a.builtin = true; go(6); } else go(cfg.url && cfg.model ? 1 : 0);
+  // the default Ollama address is no reason to skip the choice: start with it unless the built-in AI runs
+  a.choice = usingBuiltin || (a.builtinAvailable && !cfg.enabled) ? "builtin" : "yes";
+  if (usingBuiltin) { a.builtin = true; go(6); } else go(0);
 }
 
 /* ================================================================== refresh */

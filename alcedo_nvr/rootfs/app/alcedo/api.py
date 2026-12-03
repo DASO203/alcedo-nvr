@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import WSMsgType, web
 
+from .builtin_ai import SupervisorError
 from .config import LlmConfig
 from .llm import LlmReviewer
 from .media import scale_jpeg
@@ -718,10 +719,15 @@ class Api:
     async def camera_remove(self, request: web.Request) -> web.Response:
         cam = self._camera(request)
         if cam.source != "ha":
-            raise web.HTTPConflict(
-                text="This camera is configured in the app options; remove it there."
-            )
-        await asyncio.to_thread(self.app.managed.remove, cam.name)
+            # camera from the app options: Alcedo removes it there itself
+            if not self.app.builtin.available:
+                raise web.HTTPConflict(text="This camera is configured in the app options.")
+            try:
+                await self.app.builtin.remove_option_camera(cam.name)
+            except SupervisorError as err:
+                raise web.HTTPBadGateway(text=f"Removing failed: {err}") from err
+        else:
+            await asyncio.to_thread(self.app.managed.remove, cam.name)
         _LOGGER.info("Camera %s removed", cam.name)
         self.app.request_reload()
         return web.json_response({"removed": cam.id, "restarting": True})

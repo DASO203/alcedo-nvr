@@ -65,6 +65,16 @@ class BuiltinAI:
             raise SupervisorError(f"{path}: {message or resp.status}")
         return data.get("data") or {}
 
+    async def remove_option_camera(self, name: str) -> None:
+        """Drop a camera from this app's own options (the Supervisor rewrites options.json)."""
+        me = await self._call("GET", "/addons/self/info")
+        options = dict(me.get("options") or {})
+        cams = [c for c in options.get("cameras") or [] if c.get("name") != name]
+        if len(cams) == len(options.get("cameras") or []):
+            raise SupervisorError(f"camera {name} not found in the app options")
+        options["cameras"] = cams
+        await self._call("POST", "/addons/self/options", {"options": options})
+
     async def slug(self) -> str:
         """Slug of the companion: same repository prefix as this app ("abc123_alcedo_ai")."""
         if self._slug is None:

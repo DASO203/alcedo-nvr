@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "alcedo_nvr" / "rootfs" / "app"))
 
 from alcedo.api import Api
+from alcedo.builtin_ai import BuiltinAI
 from alcedo.config import parse_options, redact
 from alcedo.managed import ManagedCameras, validate_camera
 
@@ -83,6 +84,7 @@ class FakeApp:
         self.cfg = parse_options({"cameras": [{"name": "Alt", "rtsp_main": "rtsp://a/1"}]})
         self.cameras = {c.id: c for c in self.cfg.cameras}
         self.reloads = 0
+        self.builtin = BuiltinAI()  # no Supervisor in tests -> option cameras stay
 
     def request_reload(self, delay: float = 1.0) -> None:
         self.reloads += 1

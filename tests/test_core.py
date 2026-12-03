@@ -181,3 +181,37 @@ def test_timelapse_helpers():
     text = caption("Einfahrt", 1795601700, ["person"], None)
     assert text.startswith("Einfahrt  ·  ") and text.endswith("person")
     assert len(caption("x", 0, [], "y" * 200)) == 90
+
+
+def test_version_matches_config_yaml():
+    """The web UI shows __version__ - it must follow config.yaml."""
+    import re
+
+    from alcedo import __version__
+
+    yaml = (Path(__file__).parents[1] / "alcedo_nvr" / "config.yaml").read_text(encoding="utf-8")
+    assert re.search(r'^version: "([^"]+)"', yaml, re.M)[1] == __version__
+
+
+def test_remove_option_camera():
+    import asyncio
+
+    from alcedo.builtin_ai import BuiltinAI, SupervisorError
+
+    calls = []
+    opts = {"cameras": [{"name": "Hof"}, {"name": "Garten"}], "retention_days": 7}
+
+    class Fake(BuiltinAI):
+        async def _call(self, method, path, body=None, timeout=30):
+            calls.append((method, path, body))
+            return {"options": opts} if method == "GET" else {}
+
+    ai = Fake()
+    asyncio.run(ai.remove_option_camera("Hof"))
+    assert calls[-1] == (
+        "POST",
+        "/addons/self/options",
+        {"options": {"cameras": [{"name": "Garten"}], "retention_days": 7}},
+    )
+    with pytest.raises(SupervisorError):
+        asyncio.run(ai.remove_option_camera("Nope"))

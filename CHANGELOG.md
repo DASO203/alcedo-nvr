@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 - 2026-12-03
+
+- The version in the web UI was stuck at 0.3.0 - it now shows the real version (a test keeps it in sync).
+- **Alcedo AI (built-in)** was not reachable: the AI guide jumped straight to the Ollama search because the default Ollama address counts as "configured". The guide now always starts with the choice of the AI, and the built-in AI is preselected while AI review is off.
+- Cameras from the app configuration (set up with older versions) can now be **removed** in the web UI too - Alcedo updates its own app options. Then add them again with *Add camera* to get all settings in the web UI.
+
 ## 0.8.1 - 2026-12-02
 
 - **Arrange cameras**: *Arrange* on the live page - drag the tiles (or use the arrows on phones), *Done* saves. The order is used everywhere Alcedo lists cameras, also in the timeline card in Home Assistant.
