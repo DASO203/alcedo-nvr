@@ -47,6 +47,8 @@ from .timelapse import TimelapseBuilder
 
 _LOGGER = logging.getLogger("alcedo")
 DATA = Path("/data")
+SNAPSHOT_FRESH = 5  # s: RTSP-only cameras refresh the cached image after this
+SNAPSHOT_MAX_AGE = 120  # s: older cached images are not used
 
 
 class RedactingFilter(logging.Filter):
@@ -119,6 +121,8 @@ class AlcedoApp:
         self.timelapse = TimelapseBuilder(cfg, self.store)
         self.recording: dict[str, bool] = {}
         self.last_images: dict[str, bytes] = {}
+        self._image_at: dict[str, float] = {}  # when last_images was taken
+        self._grabs: dict[str, asyncio.Task[bytes]] = {}  # running RTSP frame grabs
         self._workers: list[Any] = []
         self.started = time.time()
 
@@ -134,13 +138,36 @@ class AlcedoApp:
             if cam.id in self.last_images:
                 return self.last_images[cam.id]
             raise LookupError("Ring: no image until the first event (stream stays closed)")
-        data = await fetch_snapshot(self.session, cam, grab_frame)
         if not masked:
-            return data  # mask editor only, never stored
+            return await fetch_snapshot(self.session, cam, grab_frame)  # mask editor only
+        if cam.snapshot_url or cam.type in ("reolink", "instar"):
+            return await self._take_snapshot(cam)  # fast HTTP snapshot
+        # only RTSP: grabbing a frame takes seconds (Ring: the stream has to start).
+        # Home Assistant asks every 10 s and gives up after 10 s, so answer from the
+        # cache and refresh it in the background (stale-while-revalidate).
+        age = time.time() - self._image_at.get(cam.id, 0)
+        if cam.id in self.last_images and age < SNAPSHOT_MAX_AGE:
+            if age > SNAPSHOT_FRESH:
+                self._grab(cam)
+            return self.last_images[cam.id]
+        return await asyncio.shield(self._grab(cam))
+
+    def _grab(self, cam: CameraConfig) -> asyncio.Task[bytes]:
+        """One frame grab per camera at a time (shared by all callers)."""
+        task = self._grabs.get(cam.id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._take_snapshot(cam), name=f"snapshot-{cam.id}")
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # no warnings
+            self._grabs[cam.id] = task
+        return task
+
+    async def _take_snapshot(self, cam: CameraConfig) -> bytes:
+        data = await fetch_snapshot(self.session, cam, grab_frame)
         masks = self.active_masks(cam.id)
         if masks:
             data = await mask_jpeg(data, masks)
         self.last_images[cam.id] = data
+        self._image_at[cam.id] = time.time()
         return data
 
     def sorted_cameras(self) -> list[CameraConfig]:

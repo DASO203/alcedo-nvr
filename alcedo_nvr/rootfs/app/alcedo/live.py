@@ -76,7 +76,7 @@ class LiveStreams:
             "-rtsp_transport",
             "tcp",
             "-timeout",
-            "8000000",
+            "20000000",  # Ring (ring-mqtt) needs seconds to start a stream
             "-i",
             url,
             "-an",

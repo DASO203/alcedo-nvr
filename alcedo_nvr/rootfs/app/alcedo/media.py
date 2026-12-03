@@ -223,7 +223,7 @@ class Recorder:
             backoff = min(backoff * 2, 60)
 
 
-async def grab_frame(url: str, timeout: float = 15) -> bytes:
+async def grab_frame(url: str, timeout: float = 25) -> bytes:
     """Grab one JPEG frame from an RTSP stream."""
     args = [
         FFMPEG,

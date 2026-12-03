@@ -288,6 +288,8 @@ def parse_options(
         wired = bool(extra.get("wired"))
         battery = cam_type == "ring" and not wired
         record = raw.get("record") or ("on_demand" if battery else "events")
+        if cam_type == "ring" and wired and record == "on_demand":
+            record = "events"  # on demand only makes sense on battery
         if capture == "images":
             record = "off"  # pictures only: no video recorder at all
         cameras.append(
@@ -306,8 +308,11 @@ def parse_options(
                 snapshot_url=raw.get("snapshot_url") or "",
                 record=record,
                 capture=capture,
-                detect=raw.get("detect")
-                or ("motion" if cam_type == "ring" and wired else _default_detect(cam_type)),
+                detect=(
+                    "motion"  # wired Ring: Alcedo's own motion detection on the stream
+                    if cam_type == "ring" and wired and raw.get("detect") in (None, "", "off")
+                    else raw.get("detect") or _default_detect(cam_type)
+                ),
                 objects=parse_objects(raw.get("objects")),
                 motion_sensitivity=int(raw.get("motion_sensitivity") or 50),
                 enabled=bool(raw.get("enabled", True)),

@@ -582,3 +582,55 @@ def test_order_and_wired_ring(tmp_path):
     fake = Fake()
     fake.cfg, fake.order = cfg, ["akku", "tor"]
     assert [c.id for c in fake.sorted_cameras()] == ["akku", "tor", "klingel"]
+
+
+def test_wired_ring_overrides_battery_options(tmp_path):
+    """Old app options with on-demand recording: Wired switches to normal operation."""
+    store = Settings(tmp_path / "settings.json")
+    store.update_camera("klingel", {"wired": True})
+    ring = {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://ring:8554/a_live"}
+    opts = {"cameras": [{**ring, "record": "on_demand", "detect": "off"}]}
+    (klingel,) = parse_options(opts, [], store.load()).cameras
+    assert klingel.record == "events" and klingel.detect == "motion"
+    (akku,) = parse_options(opts, [], Settings(tmp_path / "x.json").load()).cameras
+    assert akku.record == "on_demand" and akku.detect == "off"
+
+
+def test_rtsp_snapshot_cache():
+    """RTSP-only cameras answer from the cache and refresh in the background."""
+    import asyncio
+    import time
+
+    from alcedo.__main__ import AlcedoApp
+
+    (cam,) = parse_options(
+        {"cameras": [{"name": "Klingel", "rtsp_main": "rtsp://h/x"}]}, [], {}
+    ).cameras
+
+    class Fake:
+        snapshot = AlcedoApp.snapshot
+        _grab = AlcedoApp._grab
+
+        def __init__(self):
+            self.last_images, self._image_at, self._grabs, self.calls = {}, {}, {}, 0
+
+        async def _take_snapshot(self, c):
+            self.calls += 1
+            await asyncio.sleep(0.05)
+            self.last_images[c.id] = f"img{self.calls}".encode()
+            self._image_at[c.id] = time.time()
+            return self.last_images[c.id]
+
+    async def run():
+        app = Fake()
+        first = await asyncio.gather(app.snapshot(cam), app.snapshot(cam))
+        assert first == [b"img1", b"img1"] and app.calls == 1  # one grab shared
+        assert await app.snapshot(cam) == b"img1" and app.calls == 1  # fresh: cache
+        app._image_at[cam.id] -= 30  # older than 5 s: cached answer + refresh
+        assert await app.snapshot(cam) == b"img1"
+        await asyncio.sleep(0.1)
+        assert app.calls == 2 and await app.snapshot(cam) == b"img2"
+        app._image_at[cam.id] -= 600  # too old: wait for a new picture
+        assert await app.snapshot(cam) == b"img3"
+
+    asyncio.run(run())
