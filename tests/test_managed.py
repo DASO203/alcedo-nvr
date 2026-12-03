@@ -150,3 +150,24 @@ def test_capture_mode_and_update(tmp_path):
     assert store.update("Unbekannt", {"capture": "video"}) is None
     cam = parse_options({"cameras": []}, store.load()).cameras[0]
     assert cam.capture == "images" and cam.record == "off"  # pictures only: no recorder
+
+
+def test_index_not_cached_and_versioned(tmp_path: Path) -> None:
+    """The web UI carries the app version and is never cached (stale UIs reload)."""
+    from alcedo import __version__
+
+    async def run() -> None:
+        api = Api(FakeApp(tmp_path))
+        web_app = web.Application()
+        web_app.router.add_get("/index.html", api.index)
+        client = TestClient(TestServer(web_app))
+        await client.start_server()
+        try:
+            r = await client.get("/index.html")
+            html = await r.text()
+            assert r.status == 200 and "no-store" in r.headers["Cache-Control"]
+            assert f'const UI_VERSION = "{__version__}"' in html
+        finally:
+            await client.close()
+
+    asyncio.run(run())

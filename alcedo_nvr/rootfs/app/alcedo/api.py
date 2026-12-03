@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import WSMsgType, web
 
+from . import __version__
 from .builtin_ai import SupervisorError
 from .config import LlmConfig
 from .llm import LlmReviewer
@@ -73,6 +74,7 @@ class Api:
 
         ui = web.Application(middlewares=[self._ingress_middleware])
         ui.router.add_get("/", self.index)
+        ui.router.add_get("/index.html", self.index)  # ingress entry (new URL: no old cache)
         ui.router.add_get("/ui/key", self.api_key)
         ui.router.add_get("/logo.png", self.logo)
         ui.router.add_get("/ui/cameras/{camera}/settings", self.camera_settings)
@@ -194,7 +196,12 @@ class Api:
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         # no-cache: after an update the browser must not keep showing the old UI
-        return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        return web.Response(
+            text=html.replace("__ALCEDO_VERSION__", __version__),
+            content_type="text/html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
 
     async def logo(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(WEB_DIR / "logo.png", headers={"Cache-Control": "max-age=86400"})

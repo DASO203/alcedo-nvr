@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3 - 2026-12-03
+
+- **Old web UI stuck in the browser**: browsers could keep showing a web UI from before 0.8.1 (e.g. without *Arrange* and without *Alcedo AI* in the AI guide), even after updates. The app now opens its UI under a new address (`index.html`), so the old copy is no longer used. The page is never cached and reloads itself when the app was updated in the meantime.
+
 ## 0.8.2 - 2026-12-03
 
 - The version in the web UI was stuck at 0.3.0 - it now shows the real version (a test keeps it in sync).

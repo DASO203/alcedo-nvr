@@ -1,5 +1,5 @@
 name: Alcedo NVR
-version: "0.8.2"
+version: "0.8.3"
 slug: alcedo_nvr
 description: Lean local NVR for Reolink, Instar & RTSP cameras with local AI (vision LLM) alarm review
 url: https://github.com/DASO203/alcedo-nvr
@@ -8,6 +8,7 @@ arch:
   - aarch64
 init: false
 ingress: true
+ingress_entry: index.html  # new entry URL: browsers drop UIs cached before 0.8.1
 panel_icon: mdi:cctv
 panel_title: Alcedo NVR
 hassio_api: true

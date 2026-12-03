@@ -461,6 +461,7 @@ const OBJECTS = ["person", "vehicle", "animal", "motion"];
 const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e.confirmed ? "c" : "r";
 const STATE_TEXT = { c: "Alarm", r: "No alarm", p: "Reviewing" };
 
+const UI_VERSION = "__ALCEDO_VERSION__";  // filled in by the app
 let INFO = null, EVENTS = [], VIEW = "live", FILTER = "all", LIVE = store.get("live", false);
 
 /* ================================================================== navigation */
@@ -487,6 +488,11 @@ async function loadInfo() {
   const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
   $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Storage ${used ?? "?"} %`;
   $("#chip-ver").textContent = `v${INFO.version}`;
+  // the browser still shows an older UI than the app runs: load the new one (once)
+  if (UI_VERSION !== "__ALCEDO_" + "VERSION__" && INFO.version !== UI_VERSION && store.get("reloaded") !== INFO.version) {
+    store.set("reloaded", INFO.version);
+    location.reload();
+  }
   $("#chip-ai").innerHTML = INFO.llm.enabled ? `<span class="dot ${INFO.llm.last_error ? "warn" : "ok"}"></span>AI ${esc(INFO.llm.model)}` : `<span class="dot"></span>AI off`;
   $("#about").textContent = `Alcedo NVR ${INFO.version} · local, no cloud`;
 }
