@@ -99,6 +99,7 @@ class AlcedoApp:
         self._motion: dict[str, MotionDetector] = {}
         self._switching: set[asyncio.Task] = set()
         self.reload_requested = asyncio.Event()
+        self._reload_timer: asyncio.TimerHandle | None = None
         self.cameras: dict[str, CameraConfig] = {c.id: c for c in cfg.cameras}
         self.api_key = load_api_key()
         self.hostname = socket.gethostname()
@@ -223,9 +224,15 @@ class AlcedoApp:
             self._motion[cam_id] = self._motion_detector(cam)
             self._motion[cam_id].start()
 
-    def request_reload(self, delay: float = 1.0) -> None:
-        """Restart all camera workers with the new camera list (after the reply was sent)."""
-        asyncio.get_running_loop().call_later(delay, self.reload_requested.set)
+    def request_reload(self, delay: float = 2.0) -> None:
+        """Restart all camera workers with the new camera list (after the reply was sent).
+
+        Debounced: several changes in a row (one "Save" may send more than one
+        request) cause a single restart after the last one.
+        """
+        if self._reload_timer is not None:
+            self._reload_timer.cancel()
+        self._reload_timer = asyncio.get_running_loop().call_later(delay, self.reload_requested.set)
 
     def _recorder_status(self, cam_id: str, running: bool) -> None:
         if self.recording.get(cam_id) != running:

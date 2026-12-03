@@ -634,3 +634,26 @@ def test_rtsp_snapshot_cache():
         assert await app.snapshot(cam) == b"img3"
 
     asyncio.run(run())
+
+
+def test_reload_is_debounced():
+    """Several changes in a row restart the cameras once, after the last one."""
+    import asyncio
+
+    from alcedo.__main__ import AlcedoApp
+
+    class Fake:
+        request_reload = AlcedoApp.request_reload
+
+    async def run():
+        app = Fake()
+        app.reload_requested, app._reload_timer = asyncio.Event(), None
+        app.request_reload(0.1)
+        await asyncio.sleep(0.06)
+        app.request_reload(0.1)  # second change resets the timer
+        await asyncio.sleep(0.06)
+        assert not app.reload_requested.is_set()
+        await asyncio.sleep(0.08)
+        assert app.reload_requested.is_set()
+
+    asyncio.run(run())

@@ -436,7 +436,19 @@ const store = {
 };
 async function api(url, opts = {}) {
   const init = opts.body ? { ...opts, headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts.body) } : opts;
-  const res = await fetch(url, init);
+  // the app restarts its cameras (and briefly its web server) after a change:
+  // repeat requests that did not reach it for up to ~20 s instead of failing
+  const retry = (opts.method || "GET") !== "POST";
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(url, init);
+      if (!retry || attempt >= 10 || ![502, 503, 504].includes(res.status)) break;
+    } catch (err) {
+      if (!retry || attempt >= 10) throw err;
+    }
+    await new Promise(r => setTimeout(r, 2000));
+  }
   if (!res.ok) { const text = await res.text().catch(() => ""); const err = new Error(text || res.statusText); err.status = res.status; throw err; }
   return (res.headers.get("content-type") || "").includes("json") ? res.json() : res.text();
 }
@@ -844,16 +856,15 @@ async function settingsTab(cam, body, sheet) {
   $("#save", body).onclick = async ev => {
     ev.currentTarget.disabled = true;
     try {
-      if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: settingsPayload(s) });
-      const extraChanges = {};
+      const extraChanges = {}, payload = settingsPayload(s);
       if (ptzMode !== (extra.ptz || "auto")) extraChanges.ptz = ptzMode;
       const wiredBox = $("#wired", body);
       if (wiredBox && wiredBox.checked !== !!extra.wired) {
         extraChanges.wired = wiredBox.checked;
-        // switching power mode: matching recording / detection for cameras added via Alcedo
-        if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: wiredBox.checked
-          ? { record: "events", detect: "motion" } : { record: "on_demand", detect: "off" } });
+        // switching power mode: matching recording / detection (same request)
+        Object.assign(payload, wiredBox.checked ? { record: "events", detect: "motion" } : { record: "on_demand", detect: "off" });
       }
+      if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: payload });
       if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
       sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);
     } catch (err) { $("#save", body).disabled = false; toast("Saving failed: " + err.message); }

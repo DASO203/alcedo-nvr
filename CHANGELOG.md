@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4 - 2026-12-03
+
+- **"Saving failed: Bad Gateway"** when switching a Ring camera to *Wired* (or saving other camera settings): every change restarts the cameras and, for a moment, the app's web server. One *Save* sent several requests, and the later ones hit that restart. Now one *Save* needs fewer requests, several changes in a row cause only one restart, and the web UI repeats requests that hit a restart instead of failing.
+
 ## 0.8.3 - 2026-12-03
 
 - **Old web UI stuck in the browser**: browsers could keep showing a web UI from before 0.8.1 (e.g. without *Arrange* and without *Alcedo AI* in the AI guide), even after updates. The app now opens its UI under a new address (`index.html`), so the old copy is no longer used. The page is never cached and reloads itself when the app was updated in the meantime.
