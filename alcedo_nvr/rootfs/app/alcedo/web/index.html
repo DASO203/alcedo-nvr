@@ -587,6 +587,27 @@ function tileHtml(c, live) {
       <span class="stats"><span><b>${c.today.confirmed}</b> alarm${c.today.confirmed === 1 ? "" : "s"}</span><span><b>${c.today.events}</b> event${c.today.events === 1 ? "" : "s"}</span></span></div>
   </article>`;
 }
+/* New still pictures are loaded in the background and only then swapped in: a
+   failed or slow request (e.g. while the cameras restart) keeps the current
+   picture instead of blanking the tile (that was the flicker). */
+async function swapSnap(img, url) {
+  if (img._swapping) return;
+  img._swapping = true;
+  try {
+    const r = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+    if (!r.ok || !(r.headers.get("Content-Type") || "").startsWith("image/")) return;
+    const obj = URL.createObjectURL(await r.blob()), old = img._snapBlob;
+    await new Promise(done => {
+      img.onload = img.onerror = done;
+      img.src = obj;
+    });
+    img._snapBlob = obj; img.style.opacity = 1;
+    if (old) URL.revokeObjectURL(old);
+  } catch { /* keep the current picture */ } finally { img._swapping = false; }
+}
+function refreshSnaps(root) {
+  $$("img[data-snap]", root).forEach(img => swapSnap(img, snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH)));
+}
 let ARRANGE = false;
 function renderLive() {
   const cams = INFO.cameras;
@@ -605,10 +626,10 @@ function renderLive() {
     startLive(grid);
     grid._snapAt = Date.now();
     // the first pictures may come from the cache: fetch the refreshed ones shortly after
-    setTimeout(() => $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH); }), 3000);
+    setTimeout(() => refreshSnaps(grid), 3000);
   } else if (Date.now() - (grid._snapAt || 0) > 5000) {  // not twice within seconds
     grid._snapAt = Date.now();
-    $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH); });
+    refreshSnaps(grid);
   }
   renderBanner();
   if (!EVENTS_LOADED) return;  // the grid comes first, the events follow

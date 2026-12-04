@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 - 2026-12-04
+
+- **Camera pictures flickered on the dashboard**: in *Still* mode every tile simply got a new picture address every 15 seconds. When one request failed or was slow (e.g. while the cameras restart after a settings change), the browser showed an empty tile until the next refresh. New pictures are now loaded in the background and only swapped in once they arrived - a failed request keeps the current picture.
+
 ## 0.9.0 - 2026-12-04
 
 - **Ring: events from Ring's own motion detection.** With the Alcedo NVR integration 0.9.0, the motion and doorbell sensors of a Ring camera start the Alcedo event: Alcedo opens the stream, records the event and lets the AI review it. Ring cameras never stream permanently any more - an open stream pauses Ring's own motion detection. Recording is *on demand* and detection *Camera* (Ring) for all Ring cameras, also wired ones.
