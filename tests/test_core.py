@@ -159,8 +159,8 @@ def test_ring_defaults_and_on_demand_segments():
         }
     )
     ring = cfg.cameras[0]
-    assert ring.record == "on_demand" and ring.detect == "off"
-    assert not ring.uses_motion and not ring.uses_camera_events
+    assert ring.record == "on_demand" and ring.detect == "camera"  # Ring motion via HA
+    assert not ring.uses_motion  # no own motion detection on the stream
     assert ring.main_url == ring.sub_url == "rtsp://ring-mqtt:8554/abc_live"
     segs = [Segment(t, Path(f"{t}.mp4")) for t in (0, 10, 20)]
     # recorder stopped -> the last segment is complete and included

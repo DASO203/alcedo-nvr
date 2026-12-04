@@ -250,7 +250,7 @@ def parse_objects(value: str | None) -> tuple[str, ...]:
 
 def _default_detect(cam_type: str) -> str:
     """Reolink/Instar: camera events. Ring: triggered from HA. Others: own motion."""
-    return {"reolink": "camera", "instar": "camera", "ring": "off"}.get(cam_type, "motion")
+    return {"reolink": "camera", "instar": "camera", "ring": "camera"}.get(cam_type, "motion")
 
 
 def parse_options(
@@ -287,10 +287,15 @@ def parse_options(
         extra = extras.get(cam_id, {})
         capture = raw.get("capture") if raw.get("capture") in CAPTURE_MODES else "both"
         wired = bool(extra.get("wired"))
-        battery = cam_type == "ring" and not wired
-        record = raw.get("record") or ("on_demand" if battery else "events")
-        if cam_type == "ring" and wired and record == "on_demand":
-            record = "events"  # on demand only makes sense on battery
+        record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
+        detect = raw.get("detect") or _default_detect(cam_type)
+        if cam_type == "ring":
+            # Ring never streams permanently: an open stream pauses Ring's own motion
+            # detection. Events come from Ring's motion sensor (via the integration),
+            # the stream only opens for them and for the live view.
+            if record in ("events", "continuous"):
+                record = "on_demand"
+            detect = "camera"  # pausing works with the detection switch
         if capture == "images":
             record = "off"  # pictures only: no video recorder at all
         cameras.append(
@@ -309,11 +314,7 @@ def parse_options(
                 snapshot_url=raw.get("snapshot_url") or "",
                 record=record,
                 capture=capture,
-                detect=(
-                    "motion"  # wired Ring: Alcedo's own motion detection on the stream
-                    if cam_type == "ring" and wired and raw.get("detect") in (None, "", "off")
-                    else raw.get("detect") or _default_detect(cam_type)
-                ),
+                detect=detect,
                 objects=parse_objects(raw.get("objects")),
                 motion_sensitivity=int(raw.get("motion_sensitivity") or 50),
                 enabled=bool(raw.get("enabled", True)),

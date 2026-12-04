@@ -40,7 +40,7 @@ RING = {
 
 def test_validate_defaults_and_errors() -> None:
     ring = validate_camera(RING)
-    assert ring["record"] == "on_demand" and ring["detect"] == "off"
+    assert ring["record"] == "on_demand" and ring["detect"] == "camera"
     reo = validate_camera(REOLINK)
     assert reo["detect"] == "camera" and reo["objects"] == "person" and reo["use_https"]
     with pytest.raises(ValueError, match="name"):

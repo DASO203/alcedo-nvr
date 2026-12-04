@@ -16,6 +16,7 @@ Lean local NVR for **Reolink**, **INSTAR**, **Ring (via RTSP)** and any **RTSP**
    - INSTAR: the camera's *alarm server* calls Alcedo (see below).
    - Own motion detection on the sub stream (3 fps, 160×90 px – negligible CPU).
    - Any Home Assistant sensor via the action `alcedo_nvr.trigger` (e.g. Ring motion / doorbell).
+   - **Ring**: the motion and doorbell sensors of ring-mqtt start the event by themselves (Alcedo NVR integration 0.9.0 or newer). Ring cameras never stream permanently - an open stream pauses Ring's own motion detection. Outside events the tile shows ring-mqtt's snapshot (refreshed every 10 s), the live view opens the stream only while you watch it.
 3. **Local AI review** (optional) – 1–4 downscaled frames go to your local model (Ollama or an OpenAI-compatible local server) together with your rules in plain language. The model answers `alarm`, `confidence`, `objects` and a short `description`. If the model fails or times out, the alarm counts as confirmed (fail-safe).
 4. **Export** of confirmed alarms (or all): local folder and/or SFTP / FTPS / FTP.
 5. **Home Assistant integration** ([alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration)): cameras, alarm sensors with the AI description, media browser, and automatic upload to pCloud via [pCloud Sync](https://github.com/DASO203/pcloud-sync-unofficial).

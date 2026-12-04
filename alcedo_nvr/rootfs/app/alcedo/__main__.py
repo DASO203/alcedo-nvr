@@ -22,6 +22,7 @@ from .builtin_ai import BuiltinAI
 from .config import OPTIONS_FILE, AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
 from .export import Exporter
+from .hass import HaCameras
 from .live import LiveStreams
 from .llm import LlmReviewer
 from .managed import ManagedCameras
@@ -32,6 +33,7 @@ from .media import (
     grab_frame,
     list_segments,
     recording_ranges,
+    scale_jpeg,
     select_segments,
 )
 from .motion import MotionDetector
@@ -47,8 +49,10 @@ from .timelapse import TimelapseBuilder
 
 _LOGGER = logging.getLogger("alcedo")
 DATA = Path("/data")
-SNAPSHOT_FRESH = 5  # s: RTSP-only cameras refresh the cached image after this
-SNAPSHOT_MAX_AGE = 120  # s: older cached images are not used
+SNAPSHOT_FRESH = 10  # s: RTSP and Ring pictures are refreshed after this (Ring: every 10 s)
+SNAPSHOT_FRESH_HTTP = 3  # s: cameras with a fast HTTP snapshot (Reolink, INSTAR, snapshot_url)
+SNAPSHOT_MAX_AGE = 3600  # s: the dashboard shows an older picture at once, a new one follows
+SCALED_MIN, SCALED_MAX = 160, 1920  # px: allowed widths of scaled dashboard pictures
 
 
 class RedactingFilter(logging.Filter):
@@ -84,6 +88,7 @@ class AlcedoApp:
         pulls: PullJobs | None = None,
         offers: Offers | None = None,
         builtin: BuiltinAI | None = None,
+        images: dict[str, Any] | None = None,
     ) -> None:
         self.cfg = cfg
         self.managed = managed or ManagedCameras()
@@ -113,7 +118,7 @@ class AlcedoApp:
             self.store,
             self.reviewer,
             self.exporter,
-            self.snapshot,
+            self.event_snapshot,
             self.api.publish,
             self._recorder_status,
             self._recording_filter,
@@ -121,42 +126,49 @@ class AlcedoApp:
         self.retention = Retention(cfg, self.store)
         self.timelapse = TimelapseBuilder(cfg, self.store)
         self.recording: dict[str, bool] = {}
-        self.last_images: dict[str, bytes] = {}
-        self._image_at: dict[str, float] = {}  # when last_images was taken
+        # picture cache, kept across camera restarts (the dashboard never starts empty)
+        images = images if images is not None else {}
+        self.last_images: dict[str, bytes] = images.setdefault("images", {})
+        self._image_at: dict[str, float] = images.setdefault("at", {})  # when it was taken
+        self._scaled: dict[tuple[str, int], tuple[float, bytes]] = images.setdefault("scaled", {})
+        self.ha_cameras = HaCameras(self.session)  # Ring snapshots from Home Assistant
+        self._warm: asyncio.Task | None = None
         self._grabs: dict[str, asyncio.Task[bytes]] = {}  # running RTSP frame grabs
         self.picture_errors: dict[str, str] = {}  # last snapshot error per camera
         self._workers: list[Any] = []
         self._llm_watch: asyncio.Task | None = None
         self.started = time.time()
 
-    async def snapshot(self, cam: CameraConfig, masked: bool = True) -> bytes:
-        """Current image of a camera.
+    async def snapshot(self, cam: CameraConfig, masked: bool = True, fresh: bool = False) -> bytes:
+        """Current picture of a camera.
 
-        Ring (via ring-mqtt): opening the live stream interrupts Ring's own
-        motion detection and drains batteries. Without a snapshot_url the
-        stream is therefore only used while an event is active; otherwise the
-        last image is returned.
+        Dashboard and Home Assistant (``fresh=False``): answered at once from
+        the cache, which is refreshed in the background (stale-while-
+        revalidate) - nobody waits for a camera that needs seconds. Events
+        (``fresh=True``) always get a new picture.
         """
-        if cam.battery_saving and not cam.snapshot_url and self.events.active(cam.id) is None:
-            if cam.id in self.last_images:
-                return self.last_images[cam.id]
-            raise LookupError("Ring: no image until the first event (stream stays closed)")
         if not masked:
             return await fetch_snapshot(self.session, cam, grab_frame)  # mask editor only
-        if cam.snapshot_url or cam.type in ("reolink", "instar"):
-            return await self._take_snapshot(cam)  # fast HTTP snapshot
-        # only RTSP: grabbing a frame takes seconds (Ring: the stream has to start).
-        # Home Assistant asks every 10 s and gives up after 10 s, so answer from the
-        # cache and refresh it in the background (stale-while-revalidate).
+        if fresh:
+            return await asyncio.shield(self._grab(cam))
         age = time.time() - self._image_at.get(cam.id, 0)
-        if cam.id in self.last_images and age < SNAPSHOT_MAX_AGE:
-            if age > SNAPSHOT_FRESH:
+        limit = SNAPSHOT_FRESH_HTTP if self._http_snapshot(cam) else SNAPSHOT_FRESH
+        if cam.id in self.last_images and (age < SNAPSHOT_MAX_AGE or cam.battery_saving):
+            if age > limit:
                 self._grab(cam)
             return self.last_images[cam.id]
         return await asyncio.shield(self._grab(cam))
 
+    async def event_snapshot(self, cam: CameraConfig) -> bytes:
+        """Pictures for events and the AI review: always taken now."""
+        return await self.snapshot(cam, fresh=True)
+
+    @staticmethod
+    def _http_snapshot(cam: CameraConfig) -> bool:
+        return bool(cam.snapshot_url) or cam.type in ("reolink", "instar")
+
     def _grab(self, cam: CameraConfig) -> asyncio.Task[bytes]:
-        """One frame grab per camera at a time (shared by all callers)."""
+        """One picture per camera at a time (shared by all callers)."""
         task = self._grabs.get(cam.id)
         if task is None or task.done():
             task = asyncio.create_task(self._take_snapshot(cam), name=f"snapshot-{cam.id}")
@@ -166,7 +178,10 @@ class AlcedoApp:
 
     async def _take_snapshot(self, cam: CameraConfig) -> bytes:
         try:
-            data = await fetch_snapshot(self.session, cam, grab_frame)
+            if cam.type == "ring" and self.events.active(cam.id) is None:
+                data = await self._ring_picture(cam)
+            else:
+                data = await fetch_snapshot(self.session, cam, grab_frame)
         except Exception as err:
             # shown on the camera tile: why there is no picture
             self.picture_errors[cam.id] = str(err) or type(err).__name__
@@ -178,6 +193,41 @@ class AlcedoApp:
         self.last_images[cam.id] = data
         self._image_at[cam.id] = time.time()
         return data
+
+    async def _ring_picture(self, cam: CameraConfig) -> bytes:
+        """Ring outside events: ring-mqtt's snapshot from Home Assistant, not the stream.
+
+        Every frame grab would start a Ring live session (slow, and Ring's own
+        motion detection pauses meanwhile). Wired cameras without a snapshot
+        entity fall back to one frame from the stream; battery cameras wait
+        for the next event.
+        """
+        try:
+            return await self.ha_cameras.image(cam)
+        except (LookupError, TimeoutError, aiohttp.ClientError) as err:
+            if cam.battery_saving:
+                raise LookupError(
+                    f"Ring on battery: no picture until the next event ({err})"
+                ) from err
+        return await grab_frame(cam.main_url)
+
+    async def scaled(self, cam_id: str, data: bytes, width: int) -> bytes:
+        """Smaller copy of a picture for the dashboard tiles (cached per picture)."""
+        width = max(SCALED_MIN, min(SCALED_MAX, width))
+        taken = self._image_at.get(cam_id, 0)
+        hit = self._scaled.get((cam_id, width))
+        if hit is not None and hit[0] == taken:
+            return hit[1]
+        small = await scale_jpeg(data, width)
+        self._scaled[(cam_id, width)] = (taken, small)
+        return small
+
+    async def _warm_up(self) -> None:
+        """Take a first picture of every camera right after the start."""
+        for cam in self.cfg.cameras:
+            if cam.enabled and cam.main_url and cam.id not in self.last_images:
+                self._grab(cam)
+                await asyncio.sleep(0.3)  # do not start all ffmpeg processes at once
 
     def sorted_cameras(self) -> list[CameraConfig]:
         """Cameras in the order the user arranged them (new cameras at the end)."""
@@ -406,6 +456,7 @@ class AlcedoApp:
                 ",".join(cam.objects),
             )
         self.retention.start()
+        self._warm = asyncio.create_task(self._warm_up(), name="warm-up")
         self._llm_watch = asyncio.create_task(self._watch_llm(), name="llm-watch")
         await self._announce()
 
@@ -438,6 +489,8 @@ class AlcedoApp:
             _LOGGER.warning("Discovery failed: %s", err)
 
     async def stop(self) -> None:
+        if self._warm is not None:
+            self._warm.cancel()
         if self._llm_watch is not None:
             self._llm_watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -516,6 +569,7 @@ async def main() -> None:
     pulls = PullJobs()
     offers = Offers()
     builtin = BuiltinAI()
+    images: dict[str, Any] = {}  # picture cache, survives camera restarts
     await recognise_option_cameras(settings)
     cfg = load_options(managed=ManagedCameras().load(), settings=settings.load())
     level = getattr(logging, cfg.log_level.upper(), logging.INFO)
@@ -530,7 +584,7 @@ async def main() -> None:
     managed = ManagedCameras()
     while True:
         _LOGGER.info("Alcedo NVR %s starting with %d camera(s)", __version__, len(cfg.cameras))
-        app = AlcedoApp(cfg, managed, settings, pulls, offers, builtin)
+        app = AlcedoApp(cfg, managed, settings, pulls, offers, builtin, images)
         await app.start()
         stopping = asyncio.ensure_future(stop.wait())
         reloading = asyncio.ensure_future(app.reload_requested.wait())

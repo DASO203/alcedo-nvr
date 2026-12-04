@@ -521,6 +521,9 @@ class Api:
         raw = request.path.startswith("/ui/") and request.query.get("raw") == "1"
         try:
             data = await self.app.snapshot(cam, masked=not raw)
+            if not raw and request.query.get("width", "").isdigit():
+                # dashboard tiles: a smaller copy loads much faster (through ingress, too)
+                data = await self.app.scaled(cam.id, data, int(request.query["width"]))
         except Exception as err:
             raise web.HTTPServiceUnavailable(text=str(err) or type(err).__name__) from err
         return web.Response(

@@ -525,9 +525,11 @@ function renderAiChip(llm) {
   chip.innerHTML = `<span class="dot ${dot}"></span>${text}`;
   chip.title = tip || "";
 }
-async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); }
+let EVENTS_LOADED = false;
+async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); EVENTS_LOADED = true; }
 const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
-const snapUrl = (cam, raw = false) => `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Date.now()}${raw ? "&raw=1" : ""}`;
+const snapUrl = (cam, raw = false, width = 0) => `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Date.now()}${raw ? "&raw=1" : ""}${width ? `&width=${width}` : ""}`;
+const TILE_WIDTH = 800;  // tiles load a smaller picture (much faster, also through ingress)
 const liveUrl = (cam, width = 1280) => `ui/cameras/${enc(cam.id)}/live.ws?width=${width}`;
 const eventThumb = e => e.snapshot_path ? `ui/events/${enc(e.id)}/snapshot.jpg` : (e.images || []).length ? `ui/events/${enc(e.id)}/images/1.jpg` : "";
 
@@ -574,7 +576,7 @@ function tileHtml(c, live) {
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
   const isLive = live && c.live;
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}">
-    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${snapUrl(c)}" alt="" onerror="this.style.opacity=0">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${snapUrl(c, false, TILE_WIDTH)}" alt="" decoding="async" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
@@ -601,10 +603,15 @@ function renderLive() {
       <button class="btn primary" data-action="add-camera">${icon("plus")}Add your first camera</button></div>`;
     $$(".tile", grid).forEach(t => { t.onclick = ev => { if (ARRANGE) return; cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); }; });
     startLive(grid);
-  } else {
-    $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }); });
+    grid._snapAt = Date.now();
+    // the first pictures may come from the cache: fetch the refreshed ones shortly after
+    setTimeout(() => $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH); }), 3000);
+  } else if (Date.now() - (grid._snapAt || 0) > 5000) {  // not twice within seconds
+    grid._snapAt = Date.now();
+    $$("img[data-snap]", grid).forEach(img => { img.src = snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH); });
   }
   renderBanner();
+  if (!EVENTS_LOADED) return;  // the grid comes first, the events follow
   $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">No events yet.</span></div>`;
   bindEvents($("#live-events"));
 }
@@ -875,7 +882,7 @@ async function settingsTab(cam, body, sheet) {
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
         <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>
       ${cam.type === "ring" ? `<div class="row"><div class="ico blue">⚡</div><div class="grow"><b>Wired (always on)</b>
-        <span class="muted small">Mains powered Ring: live picture at any time, Alcedo's own motion detection and normal recording. Off = battery saving (stream only during events).</span></div>
+        <span class="muted small">Mains powered Ring: live view at any time. Off = battery: live view only during events. Either way the picture comes from Ring's snapshots (every 10 s) and events from Ring's own motion detection.</span></div>
         <label class="switch"><input type="checkbox" id="wired" ${extra.wired ? "checked" : ""}><span></span></label></div>` : ""}
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
@@ -893,8 +900,6 @@ async function settingsTab(cam, body, sheet) {
       const wiredBox = $("#wired", body);
       if (wiredBox && wiredBox.checked !== !!extra.wired) {
         extraChanges.wired = wiredBox.checked;
-        // switching power mode: matching recording / detection (same request)
-        Object.assign(payload, wiredBox.checked ? { record: "events", detect: "motion" } : { record: "on_demand", detect: "off" });
       }
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: payload });
       if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
@@ -1465,7 +1470,7 @@ async function aiGuide() {
 async function refresh() {
   try {
     await loadInfo();
-    if (VIEW === "live") { await Promise.all([loadEvents(12), loadOffers()]); renderLive(); }
+    if (VIEW === "live") { renderLive(); await Promise.all([loadEvents(12), loadOffers()]); renderLive(); }
     else if (VIEW === "events") { await loadEvents(100); renderEvents(); }
     else if (VIEW === "settings") renderSettings();
     else if (VIEW === "timeline") await renderTimeline();

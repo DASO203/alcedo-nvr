@@ -1,0 +1,99 @@
+"""Pictures Home Assistant already has - Ring snapshots from ring-mqtt.
+
+Grabbing a frame from a Ring stream starts a Ring live session each time: it
+takes seconds and Ring's own motion detection pauses while the stream is open.
+ring-mqtt publishes snapshots of every Ring camera as a camera entity instead
+(on wired cameras as often as every 10 seconds). Alcedo shows those and only
+opens the stream for the live view and during events.
+
+The snapshot entity is found through Home Assistant's template API: the
+device Alcedo knows from the takeover ("ring:<device id>"), or else the
+ring-mqtt info sensor whose ``stream_Source`` is the camera's stream.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import TYPE_CHECKING
+
+import aiohttp
+
+from .supervisor import supervisor_token
+
+if TYPE_CHECKING:
+    from .config import CameraConfig
+
+_LOGGER = logging.getLogger(__name__)
+CORE = "http://supervisor/core/api"
+FOUND_FOR = 600  # s: a found entity is reused this long
+MISSING_FOR = 120  # s: ask again after this when nothing was found
+
+TEMPLATE = """
+{%- set ns = namespace(dev=device or none) -%}
+{%- if not ns.dev and url -%}
+  {%- for s in states.sensor if s.attributes.get('stream_Source') == url -%}
+    {%- set ns.dev = device_id(s.entity_id) -%}
+  {%- endfor -%}
+{%- endif -%}
+{{ (device_entities(ns.dev) if ns.dev else []) | select('match', 'camera\\\\.') | list | tojson }}
+"""
+
+
+def pick_snapshot_entity(entities: list[str]) -> str | None:
+    """ring-mqtt's snapshot camera ("camera.front_door_snapshot") or the only camera."""
+    cameras = [e for e in entities if e.startswith("camera.")]
+    snapshot = [e for e in cameras if "snapshot" in e]
+    return (snapshot or cameras or [None])[0]
+
+
+class HaCameras:
+    """Reads camera pictures from Home Assistant (needs ``homeassistant_api``)."""
+
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        self._session = session
+        self._entities: dict[str, tuple[float, str | None]] = {}
+
+    def _headers(self) -> dict[str, str]:
+        token = supervisor_token()
+        if not token:
+            raise LookupError("no access to Home Assistant")
+        return {"Authorization": f"Bearer {token}"}
+
+    async def entity(self, cam: CameraConfig) -> str | None:
+        found = self._entities.get(cam.id)
+        if found is not None and time.time() - found[0] < (FOUND_FOR if found[1] else MISSING_FOR):
+            return found[1]
+        device = cam.ha_entity.removeprefix("ring:") if cam.ha_entity.startswith("ring:") else ""
+        try:
+            async with self._session.post(
+                f"{CORE}/template",
+                json={"template": TEMPLATE, "variables": {"device": device, "url": cam.main_url}},
+                headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                text = await resp.text()
+                ok = resp.status == 200
+            entity = pick_snapshot_entity(json.loads(text)) if ok else None
+        except (TimeoutError, aiohttp.ClientError, ValueError, TypeError):
+            entity = None
+        if entity != (found[1] if found else None):
+            _LOGGER.info("Camera %s: pictures from %s", cam.name, entity or "the stream")
+        self._entities[cam.id] = (time.time(), entity)
+        return entity
+
+    async def image(self, cam: CameraConfig) -> bytes:
+        """Current snapshot of the camera in Home Assistant (LookupError if there is none)."""
+        entity = await self.entity(cam)
+        if entity is None:
+            raise LookupError("no snapshot entity in Home Assistant")
+        async with self._session.get(
+            f"{CORE}/camera_proxy/{entity}",
+            headers=self._headers(),
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp:
+            data = await resp.read()
+            if resp.status != 200 or data[:2] != b"\xff\xd8":
+                raise LookupError(f"{entity}: no picture (status {resp.status})")
+        return data

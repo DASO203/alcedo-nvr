@@ -568,11 +568,11 @@ def test_order_and_wired_ring(tmp_path):
     }
     cfg = parse_options(opts, [], store.load())
     _tor, klingel, akku = cfg.cameras
-    # wired Ring: always live, own motion detection, normal recording
+    # wired Ring: live at any time, but still no permanent stream (Ring's motion detection)
     assert klingel.type == "ring" and klingel.wired and not klingel.battery_saving
-    assert klingel.record == "events" and klingel.detect == "motion"
-    # battery Ring keeps the battery saving
-    assert akku.battery_saving and akku.record == "on_demand" and akku.detect == "off"
+    assert klingel.record == "on_demand" and klingel.detect == "camera"
+    # battery Ring: live only during events
+    assert akku.battery_saving and akku.record == "on_demand" and akku.detect == "camera"
 
     from alcedo.__main__ import AlcedoApp
 
@@ -584,16 +584,16 @@ def test_order_and_wired_ring(tmp_path):
     assert [c.id for c in fake.sorted_cameras()] == ["akku", "tor", "klingel"]
 
 
-def test_wired_ring_overrides_battery_options(tmp_path):
-    """Old app options with on-demand recording: Wired switches to normal operation."""
+def test_ring_never_streams_permanently(tmp_path):
+    """Settings saved by 0.8.x (wired: events + own motion) become on demand + Ring motion."""
     store = Settings(tmp_path / "settings.json")
     store.update_camera("klingel", {"wired": True})
     ring = {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://ring:8554/a_live"}
-    opts = {"cameras": [{**ring, "record": "on_demand", "detect": "off"}]}
-    (klingel,) = parse_options(opts, [], store.load()).cameras
-    assert klingel.record == "events" and klingel.detect == "motion"
-    (akku,) = parse_options(opts, [], Settings(tmp_path / "x.json").load()).cameras
-    assert akku.record == "on_demand" and akku.detect == "off"
+    for record, detect in (("events", "motion"), ("continuous", "both"), ("on_demand", "off")):
+        opts = {"cameras": [{**ring, "record": record, "detect": detect}]}
+        (klingel,) = parse_options(opts, [], store.load()).cameras
+        assert (klingel.record, klingel.detect) == ("on_demand", "camera")
+        assert not klingel.uses_motion
 
 
 def test_rtsp_snapshot_cache():
@@ -610,6 +610,7 @@ def test_rtsp_snapshot_cache():
     class Fake:
         snapshot = AlcedoApp.snapshot
         _grab = AlcedoApp._grab
+        _http_snapshot = staticmethod(AlcedoApp._http_snapshot)
 
         def __init__(self):
             self.last_images, self._image_at, self._grabs, self.calls = {}, {}, {}, 0
@@ -626,12 +627,13 @@ def test_rtsp_snapshot_cache():
         first = await asyncio.gather(app.snapshot(cam), app.snapshot(cam))
         assert first == [b"img1", b"img1"] and app.calls == 1  # one grab shared
         assert await app.snapshot(cam) == b"img1" and app.calls == 1  # fresh: cache
-        app._image_at[cam.id] -= 30  # older than 5 s: cached answer + refresh
+        app._image_at[cam.id] -= 30  # older than 10 s: cached answer + refresh
         assert await app.snapshot(cam) == b"img1"
         await asyncio.sleep(0.1)
         assert app.calls == 2 and await app.snapshot(cam) == b"img2"
-        app._image_at[cam.id] -= 600  # too old: wait for a new picture
+        app._image_at[cam.id] -= 7200  # too old: wait for a new picture
         assert await app.snapshot(cam) == b"img3"
+        assert await app.snapshot(cam, fresh=True) == b"img4"  # events: always a new one
 
     asyncio.run(run())
 
@@ -693,3 +695,86 @@ def test_ffmpeg_reason_is_readable_and_redacted():
     reason = ffmpeg_reason(err, "fallback")
     assert reason == "Error opening input: rtsp://***@h:8554/x" and "geheim" not in reason
     assert ffmpeg_reason(b"", "no frame received") == "no frame received"
+
+
+def test_ring_pictures_from_home_assistant(monkeypatch):
+    """Ring outside events: ring-mqtt's snapshot, never the stream (wired: stream fallback)."""
+    import asyncio
+
+    from alcedo import __main__ as main_mod
+    from alcedo.hass import pick_snapshot_entity
+
+    assert pick_snapshot_entity(["camera.tuer_live", "camera.tuer_snapshot"]) == (
+        "camera.tuer_snapshot"
+    )
+    assert pick_snapshot_entity(["sensor.x"]) is None
+    (akku, kabel) = parse_options(
+        {
+            "cameras": [
+                {"name": "Akku", "type": "ring", "rtsp_main": "rtsp://ring:8554/a_live"},
+                {"name": "Kabel", "type": "ring", "rtsp_main": "rtsp://ring:8554/b_live"},
+            ]
+        },
+        [],
+        {"cameras": {"kabel": {"wired": True}}},
+    ).cameras
+    grabbed = []
+
+    async def grab(url, timeout=40):
+        grabbed.append(url)
+        return b"jpg-stream"
+
+    monkeypatch.setattr(main_mod, "grab_frame", grab)
+
+    class Ha:
+        def __init__(self, ok):
+            self.ok = ok
+
+        async def image(self, cam):
+            if not self.ok:
+                raise LookupError("no snapshot entity in Home Assistant")
+            return b"jpg-ha"
+
+    class Fake:
+        _ring_picture = main_mod.AlcedoApp._ring_picture
+
+    async def run():
+        app = Fake()
+        app.ha_cameras = Ha(True)
+        assert await app._ring_picture(akku) == b"jpg-ha" and not grabbed
+        app.ha_cameras = Ha(False)
+        assert await app._ring_picture(kabel) == b"jpg-stream"  # wired: one frame
+        with pytest.raises(LookupError, match="battery"):
+            await app._ring_picture(akku)  # battery: never wake it for a picture
+        assert grabbed == ["rtsp://ring:8554/b_live"]
+
+    asyncio.run(run())
+
+
+def test_scaled_pictures_are_cached(monkeypatch):
+    import asyncio
+
+    from alcedo import __main__ as main_mod
+
+    calls = []
+
+    async def scale(data, width=768):
+        calls.append(width)
+        return data[:4]
+
+    monkeypatch.setattr(main_mod, "scale_jpeg", scale)
+
+    class Fake:
+        scaled = main_mod.AlcedoApp.scaled
+
+    app = Fake()
+    app._image_at, app._scaled = {"tor": 1.0}, {}
+
+    async def run():
+        assert await app.scaled("tor", b"abcdefgh", 800) == b"abcd"
+        assert await app.scaled("tor", b"abcdefgh", 800) == b"abcd" and calls == [800]
+        app._image_at["tor"] = 2.0  # new picture: scale again
+        await app.scaled("tor", b"abcdefgh", 99999)
+        assert calls == [800, 1920]
+
+    asyncio.run(run())

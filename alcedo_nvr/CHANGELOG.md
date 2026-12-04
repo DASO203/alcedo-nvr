@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 - 2026-12-04
+
+- **Ring: events from Ring's own motion detection.** With the Alcedo NVR integration 0.9.0, the motion and doorbell sensors of a Ring camera start the Alcedo event: Alcedo opens the stream, records the event and lets the AI review it. Ring cameras never stream permanently any more - an open stream pauses Ring's own motion detection. Recording is *on demand* and detection *Camera* (Ring) for all Ring cameras, also wired ones.
+- **Ring picture every 10 seconds without opening the stream**: the tile shows ring-mqtt's snapshot from Home Assistant (refreshed every 10 s; set ring-mqtt's snapshot mode to *Interval* / 10 s for wired cameras). Wired cameras without such a snapshot fall back to one frame from the stream every 10 s. The live view (RTSP) opens only when you open it - on battery only during events. The app now asks for access to the Home Assistant API for this.
+- **Faster dashboard**: pictures come from the cache at once and are refreshed in the background (before, a tile waited until the camera answered - seconds for RTSP and Ring cameras). The tiles load a smaller copy of the picture, Alcedo takes a first picture of every camera right after the start, the picture cache survives the camera restarts after a settings change, and the camera tiles appear before the event list is loaded. Pictures for events and the AI review are always taken new.
+
 ## 0.8.8 - 2026-12-03
 
 - **The AI chip at the top shows what the AI really does**: before, it showed the model name as soon as AI review was configured - even when the AI server was not running yet. Alcedo now checks the AI server every minute: *AI qwen…* (green) = ready, *AI starting …* (orange, with download progress) = the model is still being downloaded or loaded, *AI not reachable* / *AI: model missing* (red) = reviews cannot work. Hover over the chip for details.
