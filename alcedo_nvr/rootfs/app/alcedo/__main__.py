@@ -53,6 +53,7 @@ SNAPSHOT_FRESH = 10  # s: RTSP and Ring pictures are refreshed after this (Ring:
 SNAPSHOT_FRESH_HTTP = 3  # s: cameras with a fast HTTP snapshot (Reolink, INSTAR, snapshot_url)
 SNAPSHOT_MAX_AGE = 3600  # s: the dashboard shows an older picture at once, a new one follows
 SCALED_MIN, SCALED_MAX = 160, 1920  # px: allowed widths of scaled dashboard pictures
+TILE_WIDTH = 800  # px: the web UI's tiles (prepared in advance, see _take_snapshot)
 
 
 class RedactingFilter(logging.Filter):
@@ -192,6 +193,9 @@ class AlcedoApp:
             data = await mask_jpeg(data, masks)
         self.last_images[cam.id] = data
         self._image_at[cam.id] = time.time()
+        # prepare the dashboard tile now: opening Alcedo then gets it without waiting
+        task = asyncio.create_task(self.scaled(cam.id, data, TILE_WIDTH), name=f"tile-{cam.id}")
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
         return data
 
     async def _ring_picture(self, cam: CameraConfig) -> bytes:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.3 - 2026-12-06
+
+- **Still pictures flickered** (*Still* mode of the dashboard): since 0.9.0 the tiles decoded their pictures asynchronously - Chrome then painted the tile empty for a moment on every picture change until the new one was decoded (reproduced: in 19 of 43 paints during a change the tile was empty). New pictures are now fully decoded before they are swapped in - the change happens in one paint, never empty (0 of 19 after the fix).
+- **Faster first picture**: the small dashboard copy of every picture is prepared right when the picture is taken, so opening Alcedo does not wait for the downscaling.
+
 ## 0.9.2 - 2026-12-06
 
 - **Camera pictures flickered on the dashboard**: the whole camera grid was rebuilt whenever an event started or ended or the event counter changed - every tile started black again and live streams reconnected. Since Ring and Reolink sensors start many more events (integration 0.9.x) this happened all the time. Tiles are now updated in place (alarm frame, badges, counters); the picture and the live stream stay untouched. Rebuilt tiles start with the camera's last picture.

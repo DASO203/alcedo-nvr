@@ -576,7 +576,7 @@ function tileHtml(c, live) {
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
   const isLive = live && c.live;
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}" data-mode="${isLive ? "live" : "still"}">
-    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" decoding="async" onerror="this.style.opacity=0">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
@@ -597,10 +597,11 @@ async function swapSnap(img, url) {
     const r = await fetch(url, { cache: "no-store", credentials: "same-origin" });
     if (!r.ok || !(r.headers.get("Content-Type") || "").startsWith("image/")) return;
     const obj = URL.createObjectURL(await r.blob()), old = img._snapBlob;
-    await new Promise(done => {
-      img.onload = img.onerror = done;
-      img.src = obj;
-    });
+    // decode first, then swap: the visible picture changes in one paint, never empty
+    const pre = new Image();
+    pre.src = obj;
+    try { await pre.decode(); } catch { URL.revokeObjectURL(obj); return; }
+    img.src = obj;
     img._snapBlob = obj; img.style.opacity = 1;
     const cam = img.closest(".tile")?.dataset.cam;
     if (cam) LAST_PIC[cam] = obj;
