@@ -94,7 +94,7 @@ def validate_camera(raw: Any) -> dict[str, Any]:
             raw,
             "detect",
             DETECT,
-            {"reolink": "camera", "instar": "camera", "ring": "camera"}.get(cam_type, "motion"),
+            {"reolink": "camera", "instar": "both", "ring": "camera"}.get(cam_type, "motion"),
         ),
         "capture": _choice(raw, "capture", CAPTURE, "both"),
         "objects": ", ".join(

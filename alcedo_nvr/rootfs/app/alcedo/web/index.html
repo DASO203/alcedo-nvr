@@ -575,8 +575,8 @@ function tileHtml(c, live) {
   const cap = CAPTURE[c.capture] || CAPTURE.both;
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
   const isLive = live && c.live;
-  return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}">
-    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${snapUrl(c, false, TILE_WIDTH)}" alt="" decoding="async" onerror="this.style.opacity=0">
+  return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}" data-mode="${isLive ? "live" : "still"}">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" decoding="async" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
@@ -602,11 +602,24 @@ async function swapSnap(img, url) {
       img.src = obj;
     });
     img._snapBlob = obj; img.style.opacity = 1;
-    if (old) URL.revokeObjectURL(old);
+    const cam = img.closest(".tile")?.dataset.cam;
+    if (cam) LAST_PIC[cam] = obj;
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 30000);  // a new tile may still load it
   } catch { /* keep the current picture */ } finally { img._swapping = false; }
 }
 function refreshSnaps(root) {
   $$("img[data-snap]", root).forEach(img => swapSnap(img, snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH)));
+}
+const LAST_PIC = {};  // camera id -> last still picture: rebuilt tiles never start black
+/* Update a tile in place (badges, counters, alarm frame) - the picture and the
+   live stream stay untouched. Rebuilding tiles on every event made them flash. */
+function updateTile(tile, c) {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = tileHtml(c, LIVE);
+  const fresh = tmp.firstElementChild;
+  tile.className = fresh.className;
+  [...tile.children].forEach(ch => { if (ch.tagName !== "IMG") ch.remove(); });
+  [...fresh.children].forEach(ch => { if (ch.tagName !== "IMG") tile.appendChild(ch); });
 }
 let ARRANGE = false;
 function renderLive() {
@@ -615,8 +628,9 @@ function renderLive() {
   $("#live-sub").textContent = cams.length ? `${cams.length} camera${cams.length > 1 ? "s" : ""} · ${cams.reduce((n, c) => n + c.today.confirmed, 0)} alarm(s) today` : "";
   $$("#live-mode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "live") === LIVE));
   const grid = $("#live-grid");
-  const sig = cams.map(c => `${c.id}:${!!c.active_event}:${(c.masks_active || []).join(".")}:${c.today.events}`).join("|") + LIVE;
-  if (grid.dataset.sig !== sig) {           // only rebuild when something changed (keeps live streams open)
+  // rebuild only when cameras or their order change; everything else is updated in place
+  const sig = cams.map(c => c.id).join("|") + LIVE;
+  if (grid.dataset.sig !== sig) {
     stopTiles(grid);
     grid.dataset.sig = sig;
     grid.innerHTML = cams.map(c => tileHtml(c, LIVE)).join("") || `<div class="glass empty" style="grid-column:1/-1"><img src="logo.png" alt="">
@@ -627,9 +641,25 @@ function renderLive() {
     grid._snapAt = Date.now();
     // the first pictures may come from the cache: fetch the refreshed ones shortly after
     setTimeout(() => refreshSnaps(grid), 3000);
-  } else if (Date.now() - (grid._snapAt || 0) > 5000) {  // not twice within seconds
-    grid._snapAt = Date.now();
-    refreshSnaps(grid);
+  } else {
+    cams.forEach(c => {
+      const tile = $$(".tile", grid).find(t => t.dataset.cam === c.id);
+      if (!tile) return;
+      if (tile.dataset.mode !== (LIVE && c.live ? "live" : "still")) {
+        // e.g. a Ring on battery during an event: this one tile switches to live
+        stopTiles(tile);
+        const tmp = document.createElement("div");
+        tmp.innerHTML = tileHtml(c, LIVE);
+        const fresh = tmp.firstElementChild;
+        fresh.onclick = tile.onclick;
+        tile.replaceWith(fresh);
+        startLive(fresh);
+      } else updateTile(tile, c);
+    });
+    if (Date.now() - (grid._snapAt || 0) > 5000) {  // not twice within seconds
+      grid._snapAt = Date.now();
+      refreshSnaps(grid);
+    }
   }
   renderBanner();
   if (!EVENTS_LOADED) return;  // the grid comes first, the events follow

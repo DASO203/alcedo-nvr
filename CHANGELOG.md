@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 - 2026-12-06
+
+- **Camera pictures flickered on the dashboard**: the whole camera grid was rebuilt whenever an event started or ended or the event counter changed - every tile started black again and live streams reconnected. Since Ring and Reolink sensors start many more events (integration 0.9.x) this happened all the time. Tiles are now updated in place (alarm frame, badges, counters); the picture and the live stream stay untouched. Rebuilt tiles start with the camera's last picture.
+- **Ring recorded nothing**: the stream only starts with the event and needs 5-15 seconds, but a single Ring motion event ended after 10 seconds and the clip only took recordings from that window - so it stayed empty. On-demand events now last at least 30 seconds and their clip contains everything that was recorded for them.
+- **INSTAR recorded nothing** unless the camera's alarm server pointed to Alcedo: INSTAR cameras now use Alcedo's own motion detection on the stream as well (detection *Both*), also when *Camera* was set before.
+- **One standard set-up for every camera**: Reolink - its AI events and the Reolink sensors in Home Assistant; INSTAR and other RTSP cameras - Alcedo's motion detection (plus the camera's alarm server and its Home Assistant sensors, if any); Ring - Ring's motion and doorbell (ring-mqtt or the Ring integration) with on-demand recording.
+
 ## 0.9.1 - 2026-12-04
 
 - **Camera pictures flickered on the dashboard**: in *Still* mode every tile simply got a new picture address every 15 seconds. When one request failed or was slow (e.g. while the cameras restart after a settings change), the browser showed an empty tile until the next refresh. New pictures are now loaded in the background and only swapped in once they arrived - a failed request keeps the current picture.

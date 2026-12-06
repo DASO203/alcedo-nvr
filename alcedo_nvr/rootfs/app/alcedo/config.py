@@ -250,7 +250,7 @@ def parse_objects(value: str | None) -> tuple[str, ...]:
 
 def _default_detect(cam_type: str) -> str:
     """Reolink/Instar: camera events. Ring: triggered from HA. Others: own motion."""
-    return {"reolink": "camera", "instar": "camera", "ring": "camera"}.get(cam_type, "motion")
+    return {"reolink": "camera", "instar": "both", "ring": "camera"}.get(cam_type, "motion")
 
 
 def parse_options(
@@ -289,6 +289,10 @@ def parse_options(
         wired = bool(extra.get("wired"))
         record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
         detect = raw.get("detect") or _default_detect(cam_type)
+        if cam_type == "instar" and detect == "camera":
+            # the camera only reports alarms when its alarm server points to Alcedo -
+            # Alcedo's own motion detection makes INSTAR work without that set-up
+            detect = "both"
         if cam_type == "ring":
             # Ring never streams permanently: an open stream pauses Ring's own motion
             # detection. Events come from Ring's motion sensor (via the integration),

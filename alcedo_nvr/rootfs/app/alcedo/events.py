@@ -23,6 +23,9 @@ from .media import Recorder, build_clip, list_segments, scale_jpeg, select_segme
 _LOGGER = logging.getLogger(__name__)
 
 MAX_EVENT_SECONDS = 300
+# on demand (Ring): the stream only starts with the event and needs 5-15 s, so such
+# events last at least this long - else the clip is empty
+ON_DEMAND_MIN_SECONDS = 30
 SERIES_MAX = 10  # pictures per alarm (capture images / both)
 SERIES_INTERVAL = 1.0
 SnapshotFn = Callable[[CameraConfig], Awaitable[bytes]]
@@ -350,10 +353,15 @@ class EventManager:
     ) -> None:
         """Wait for the event to end, build the clip and export."""
         post = self._cfg.post_seconds
+        on_demand_cam = cam.record == "on_demand"
         while True:
             await asyncio.sleep(1)
             now = time.time()
-            if now - event.last_seen >= post or now - event.start >= MAX_EVENT_SECONDS:
+            if now - event.start >= MAX_EVENT_SECONDS:
+                break
+            if on_demand_cam and now - event.start < ON_DEMAND_MIN_SECONDS:
+                continue  # the stream is still starting
+            if now - event.last_seen >= post:
                 break
         event.end = event.last_seen
         self._active.pop(cam.id, None)
@@ -366,12 +374,15 @@ class EventManager:
             await asyncio.sleep(1)
         if cam.record != "off":
             segments = await asyncio.to_thread(list_segments, self.segments_dir(cam.id))
-            chosen = select_segments(
-                segments,
-                event.start - self._cfg.pre_seconds,
-                event.end + post,
-                include_last=cam.record == "on_demand",
-            )
+            if on_demand_cam:
+                # everything the on-demand recorder wrote for this event (it began late)
+                chosen = select_segments(
+                    segments, event.start - self._cfg.pre_seconds, time.time(), include_last=True
+                )
+            else:
+                chosen = select_segments(
+                    segments, event.start - self._cfg.pre_seconds, event.end + post
+                )
             folder = self._event_dir(event)
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
             target = await asyncio.to_thread(

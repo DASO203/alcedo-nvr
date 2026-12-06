@@ -132,3 +132,75 @@ def test_export_files_by_capture_mode():
     # nothing captured -> at least the snapshot
     assert export_files(ev("video", clip=None)) == ["s.jpg"]
     assert export_files(ev("images", images=())) == ["s.jpg"]
+
+
+def test_on_demand_clip_although_the_stream_starts_late(tmp_path: Path, monkeypatch):
+    """Ring: one motion event, the stream needs seconds - the clip must not be empty."""
+    import time
+
+    from alcedo.media import Segment
+
+    monkeypatch.setattr(events_mod, "ON_DEMAND_MIN_SECONDS", 3)
+    started = {}
+
+    class FakeRecorder:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            started["at"] = time.time()
+
+        async def stop(self):
+            started["stopped"] = True
+
+    clips = []
+
+    def segments(_folder):
+        t = started["at"]  # first segments only after the 2 s post time (stream starting)
+        return [Segment(t + 2.5, tmp_path / "a.mp4"), Segment(t + 3.5, tmp_path / "b.mp4")]
+
+    async def build(chosen, target):
+        clips.append([s.path.name for s in chosen])
+        return True
+
+    monkeypatch.setattr(events_mod, "Recorder", FakeRecorder)
+    monkeypatch.setattr(events_mod, "list_segments", segments)
+    monkeypatch.setattr(events_mod, "build_clip", build)
+
+    async def run():
+        opts = {
+            "cameras": [
+                {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://ring:8554/a_live"}
+            ],
+            "storage_path": str(tmp_path / "store"),
+            "post_seconds": 2,
+            "segment_seconds": 1,
+        }
+        cfg = parse_options(opts)
+        assert cfg.cameras[0].record == "on_demand"
+        published = []
+
+        async def snapshot(cam):
+            return JPEG
+
+        reviewer = FakeReviewer(True)
+        reviewer.enabled = False
+        mgr = EventManager(
+            cfg,
+            EventStore(tmp_path / "e.db"),
+            reviewer,
+            Exporter(cfg.export),
+            snapshot,
+            published.append,
+        )
+        await mgr.trigger("klingel", "webhook", "motion")  # a single trigger (Ring event)
+        for _ in range(40):
+            await asyncio.sleep(0.5)
+            if any(m["type"] == "event_end" for m in published):
+                break
+        end = next(m for m in published if m["type"] == "event_end")["event"]
+        assert end["end"] - end["start"] < 0.5  # the motion itself was short
+        return published
+
+    asyncio.run(run())
+    assert started.get("stopped") and clips == [["a.mp4", "b.mp4"]]

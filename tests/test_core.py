@@ -374,3 +374,20 @@ def test_llm_probe_states():
     assert states[0] == ("loading", "downloading the model (25 %)")
     assert states[1][0] == "model_missing" and states[2] == ("ready", "")
     assert states[3][0] == "unreachable"
+
+
+def test_instar_uses_own_motion_detection_by_default():
+    """INSTAR only reports alarms with an alarm server set up - Alcedo's motion always works."""
+    from alcedo.config import parse_options
+
+    cams = parse_options(
+        {
+            "cameras": [
+                {"name": "Garten", "type": "instar", "host": "192.168.1.40"},
+                {"name": "Hof", "type": "instar", "host": "192.168.1.41", "detect": "camera"},
+                {"name": "Aus", "type": "instar", "host": "192.168.1.42", "detect": "off"},
+            ]
+        }
+    ).cameras
+    assert [c.detect for c in cams] == ["both", "both", "off"]
+    assert cams[0].uses_motion and cams[0].uses_camera_events and cams[0].record == "events"
