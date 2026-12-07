@@ -51,9 +51,13 @@ class Offers:
         self.updated = time.time()
         return len(items)
 
-    def public(self) -> list[dict[str, Any]]:
-        """Without the camera payload (no logins leave the app)."""
-        return [{k: v for k, v in item.items() if k != "camera"} for item in self._items.values()]
+    def public(self, hidden: list[str] | None = None) -> list[dict[str, Any]]:
+        """Without the camera payload (no logins leave the app); hidden = not wanted."""
+        hidden_set = set(hidden or [])
+        return [
+            {**{k: v for k, v in item.items() if k != "camera"}, "hidden": key in hidden_set}
+            for key, item in self._items.items()
+        ]
 
     def take(self, keys: list[str]) -> list[dict[str, Any]]:
         """Camera payloads for the given keys (they are removed from the list)."""

@@ -20,6 +20,9 @@ import re
 _LOGGER = logging.getLogger(__name__)
 
 SEGMENT_FORMAT = "%Y%m%dT%H%M%SZ"
+# ffmpeg looks at a stream for up to 5 s before it starts by default. 1 s is enough
+# for cameras and makes recordings, live view and pictures start seconds earlier.
+FAST_START = ["-analyzeduration", "1000000", "-probesize", "1000000"]
 FFMPEG = "ffmpeg"
 
 
@@ -117,8 +120,11 @@ class Recorder:
         segment_seconds: int,
         on_status: Callable[[str, bool], None],
         video_filter: str = "",
+        on_demand: bool = False,
     ) -> None:
         self._cam_id = cam_id
+        # on demand (Ring): the stream starts with the alarm - start fast and re-encode
+        self._on_demand = on_demand
         self._filter = video_filter
         self._url = url
         self._folder = folder
@@ -147,10 +153,13 @@ class Recorder:
             "tcp",
             "-timeout",
             "10000000",
+            *(FAST_START if self._on_demand else []),
             "-avoid_negative_ts",
             "make_zero",
             "-fflags",
-            "+genpts+discardcorrupt",
+            # Ring: keep damaged packets - the encoder conceals the error instead of
+            # freezing everything up to the next (rare) key frame
+            "+genpts" if self._on_demand else "+genpts+discardcorrupt",
             "-i",
             self._url,
             "-map",
@@ -178,12 +187,18 @@ class Recorder:
         ]
 
     def _video_args(self) -> list[str]:
-        if not self._filter:
+        """Copy the camera's video - or re-encode it (privacy masks, Ring).
+
+        Ring streams (ring-mqtt, originally WebRTC) have very few key frames.
+        Copied, a single lost packet freezes the picture while moving parts smear
+        over it until the next key frame. Re-encoded, every segment starts with a
+        key frame and the decoder conceals errors.
+        """
+        if not self._filter and not self._on_demand:
             return ["-c:v", "copy"]
         seg = self._segment_seconds
         return [
-            "-vf",
-            self._filter,
+            *(["-vf", self._filter] if self._filter else []),
             "-c:v",
             "libx264",
             "-preset",
@@ -242,8 +257,10 @@ async def grab_frame(url: str, timeout: float = 40) -> bytes:
         "-nostdin",
         "-rtsp_transport",
         "tcp",
+        *FAST_START,
         "-i",
         url,
+        "-an",
         "-frames:v",
         "1",
         "-q:v",

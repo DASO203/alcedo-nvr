@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4 - 2026-12-07
+
+- **Ring recordings without frozen, smeared pictures**: Ring streams (ring-mqtt) have very few key frames. The recording copied the video and dropped damaged packets - after a single loss, the still parts of the picture froze while moving parts smeared over them until the next key frame. Ring recordings are now re-encoded: every segment starts with a key frame and errors are concealed.
+- **Ring recordings, live view and pictures start earlier**: ffmpeg examined every stream for up to 5 seconds before it started; 1 second is enough.
+- **Hide camera suggestions**: "Not wanted" in the banner ("… cameras found in Home Assistant") or next to each camera in *Add camera* hides a suggestion for good. Hidden cameras stay available under *Add camera → Not wanted* and can be suggested again.
+- **Simpler camera settings**: *Who detects alarms?* is gone - Alcedo uses one standard per camera type and the settings say how alarms are noticed: Reolink by its own person / vehicle / animal detection (and its Home Assistant sensors), Ring by Ring's motion detection and doorbell, all other cameras by Alcedo's own motion detection (plus camera alarms and Home Assistant sensors, if any). The local AI then checks every alarm. *On demand* recording is no longer offered - Ring uses it by itself.
+- **No more "Wired" switch for Ring**: the live view of every Ring camera opens when you open the camera; the camera overview shows Ring's snapshot every 10 seconds (its stream stays closed). Whether a Ring camera runs on battery is now recognised from its battery sensor in Home Assistant (a frame from the stream is only taken for mains powered cameras without a snapshot).
+
 ## 0.9.3 - 2026-12-06
 
 - **Still pictures flickered** (*Still* mode of the dashboard): since 0.9.0 the tiles decoded their pictures asynchronously - Chrome then painted the tile empty for a moment on every picture change until the new one was decoded (reproduced: in 19 of 43 paints during a change the tile was empty). New pictures are now fully decoded before they are swapped in - the change happens in one paint, never empty (0 of 19 after the fix).

@@ -37,7 +37,10 @@ TEMPLATE = """
     {%- set ns.dev = device_id(s.entity_id) -%}
   {%- endfor -%}
 {%- endif -%}
-{{ (device_entities(ns.dev) if ns.dev else []) | select('match', 'camera\\\\.') | list | tojson }}
+{%- set ents = device_entities(ns.dev) if ns.dev else [] -%}
+{{ {'cameras': ents | select('match', 'camera\\\\.') | list,
+    'battery': ents | select('match', 'sensor\\\\..*battery') | list | count > 0,
+    'known': ns.dev is not none} | tojson }}
 """
 
 
@@ -54,6 +57,7 @@ class HaCameras:
     def __init__(self, session: aiohttp.ClientSession) -> None:
         self._session = session
         self._entities: dict[str, tuple[float, str | None]] = {}
+        self._battery: dict[str, bool | None] = {}  # None: device unknown
 
     def _headers(self) -> dict[str, str]:
         token = supervisor_token()
@@ -75,13 +79,22 @@ class HaCameras:
             ) as resp:
                 text = await resp.text()
                 ok = resp.status == 200
-            entity = pick_snapshot_entity(json.loads(text)) if ok else None
-        except (TimeoutError, aiohttp.ClientError, ValueError, TypeError):
+            found = json.loads(text) if ok else {}
+            if isinstance(found, list):  # older template result
+                found = {"cameras": found}
+            entity = pick_snapshot_entity(found.get("cameras") or [])
+            self._battery[cam.id] = bool(found.get("battery")) if found.get("known") else None
+        except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, AttributeError):
             entity = None
         if entity != (found[1] if found else None):
             _LOGGER.info("Camera %s: pictures from %s", cam.name, entity or "the stream")
         self._entities[cam.id] = (time.time(), entity)
         return entity
+
+    async def on_battery(self, cam: CameraConfig) -> bool | None:
+        """Does the camera's Home Assistant device have a battery sensor? (None: unknown)"""
+        await self.entity(cam)
+        return self._battery.get(cam.id)
 
     async def image(self, cam: CameraConfig) -> bytes:
         """Current snapshot of the camera in Home Assistant (LookupError if there is none)."""

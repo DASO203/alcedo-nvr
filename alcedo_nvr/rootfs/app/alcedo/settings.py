@@ -176,6 +176,9 @@ def validate_order(raw: Any) -> list[str]:
     return out
 
 
+EMPTY: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}}
+
+
 class Settings:
     """Read / change /data/settings.json (written atomically, app-only)."""
 
@@ -186,10 +189,13 @@ class Settings:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
+            return {**EMPTY, "order": [], "removed": [], "hidden_offers": []}
         if not isinstance(data, dict):
-            return {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
-        out: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
+            return {**EMPTY, "order": [], "removed": [], "hidden_offers": []}
+        out: dict[str, Any] = {**EMPTY, "order": [], "removed": [], "hidden_offers": []}
+        hidden = data.get("hidden_offers")
+        if isinstance(hidden, list):
+            out["hidden_offers"] = [str(k)[:255] for k in hidden[:256]]
         with contextlib.suppress(ValueError):
             out["order"] = validate_order(data.get("order") or [])
         removed = data.get("removed")
@@ -217,6 +223,16 @@ class Settings:
         data = self.load()
         data["detected"][name] = validate_detected(found)
         self._save(data)
+
+    def set_offers_hidden(self, keys: list[str], hidden: bool) -> list[str]:
+        """Camera suggestions from Home Assistant the user does not want (or wants back)."""
+        data = self.load()
+        current = [k for k in data["hidden_offers"] if k not in keys]
+        data["hidden_offers"] = (
+            (current + [str(k)[:255] for k in keys])[-256:] if hidden else current
+        )
+        self._save(data)
+        return data["hidden_offers"]
 
     def hide_option_camera(self, name: str) -> None:
         """Camera from the app options that the user removed in the web UI."""

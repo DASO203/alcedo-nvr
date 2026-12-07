@@ -209,10 +209,9 @@ class AlcedoApp:
         try:
             return await self.ha_cameras.image(cam)
         except (LookupError, TimeoutError, aiohttp.ClientError) as err:
-            if cam.battery_saving:
-                raise LookupError(
-                    f"Ring on battery: no picture until the next event ({err})"
-                ) from err
+            # only a camera known to be mains powered may be woken for a picture
+            if await self.ha_cameras.on_battery(cam) is not False:
+                raise LookupError(f"Ring: no picture until the next event ({err})") from err
         return await grab_frame(cam.main_url)
 
     async def scaled(self, cam_id: str, data: bytes, width: int) -> bytes:
@@ -387,7 +386,9 @@ class AlcedoApp:
                     "orientation": None
                     if pos is None
                     else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
+                    # grid tiles stream live; Ring only during events (live view on request)
                     "live": not cam.battery_saving or active is not None,
+                    "live_on_request": True,
                     "picture_error": self.picture_errors.get(cam.id),
                 }
             )

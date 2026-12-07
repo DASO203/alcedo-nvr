@@ -274,6 +274,7 @@ class EventManager:
                 self._cfg.segment_seconds,
                 self._recorder_status,
                 self._recorder_filter(camera_id),
+                on_demand=True,
             )
             rec.start()
             self._on_demand[camera_id] = rec

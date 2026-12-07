@@ -468,9 +468,14 @@ const CAPTURE = {
 const RECORD = {
   events: { ic: "⏺️", t: "On alarm", d: "Records with pre-roll, only alarms are kept" },
   continuous: { ic: "♾️", t: "Continuous", d: "24/7 in the timeline, needs a lot of storage" },
-  on_demand: { ic: "🔋", t: "On demand", d: "Stream only during an alarm (Ring, battery)" },
 };
-const DETECT = { auto: "Automatic", camera: "Camera", motion: "Motion", both: "Both", off: "None" };
+/* How Alcedo notices alarms - one standard per camera type, nothing to choose */
+const DETECT_INFO = {
+  reolink: "The camera's own person, vehicle and animal detection – plus its sensors in Home Assistant (e.g. the doorbell button).",
+  ring: "Ring's own motion detection and doorbell (ring-mqtt or the Ring integration). Recording starts with the alarm.",
+  other: "Alcedo watches the picture for movement – plus the camera's own alarms and its Home Assistant sensors, if there are any.",
+};
+const detectInfo = type => DETECT_INFO[type] || DETECT_INFO.other;
 const OBJECTS = ["person", "vehicle", "animal", "motion"];
 const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e.confirmed ? "c" : "r";
 const STATE_TEXT = { c: "Alarm", r: "No alarm", p: "Reviewing" };
@@ -711,11 +716,21 @@ $("#arrange-btn").onclick = async () => {
 
 let OFFERS = [];
 async function loadOffers() { try { OFFERS = (await api("ui/cameras/offers")).cameras || []; } catch { OFFERS = []; } }
+async function hideOffers(keys, hidden = true) {
+  await api("ui/cameras/offers/hide", { method: "POST", body: { keys, hidden } });
+  OFFERS = OFFERS.map(o => (keys.includes(o.key) ? { ...o, hidden } : o));
+}
 function renderBanner() {
-  const n = OFFERS.length, box = $("#ha-banner");
+  const shown = OFFERS.filter(o => !o.hidden), n = shown.length, box = $("#ha-banner");
   box.innerHTML = n ? `<div class="glass banner"><div class="row" style="padding:0;border:0;flex:1"><div class="ico blue">${icon("cam")}</div>
-      <div class="grow"><b>${n} camera${n > 1 ? "s" : ""} found in Home Assistant</b><span class="muted small">${OFFERS.slice(0, 4).map(o => esc(o.name)).join(", ")}${n > 4 ? " …" : ""} – take over without entering logins again</span></div></div>
+      <div class="grow"><b>${n} camera${n > 1 ? "s" : ""} found in Home Assistant</b><span class="muted small">${shown.slice(0, 4).map(o => esc(o.name)).join(", ")}${n > 4 ? " …" : ""} – take over without entering logins again</span></div></div>
+      <button class="btn" id="banner-hide" title="Do not suggest these cameras again">Not wanted</button>
       <button class="btn primary" data-action="add-camera">Take over</button></div>` : "";
+  const hide = $("#banner-hide", box);
+  if (hide) hide.onclick = async () => {
+    try { await hideOffers(shown.map(o => o.key)); renderBanner(); toast("Hidden – you can still add them any time under Add camera"); }
+    catch (err) { toast("Failed: " + err.message); }
+  };
 }
 
 function fullscreen(el) {
@@ -871,8 +886,8 @@ function posText(p) {
 }
 async function liveTab(cam, body, sheet) {
   body.innerHTML = `<div class="cv"><div class="stage" id="stage">
-      <img class="live" data-live="${cam.live ? liveUrl(cam) : ""}" src="${snapUrl(cam)}" alt="">
-      <div class="over">${cam.live ? `<span class="badge live">LIVE</span>` : `<span class="badge">Still</span>`}
+      <img class="live" data-live="${liveUrl(cam)}" src="${snapUrl(cam)}" alt="">
+      <div class="over"><span class="badge live">LIVE</span>
         <span class="badge mask" id="cv-masks" hidden></span><span class="spacer"></span>
         <button class="btn icon s" id="cv-fs" title="Full screen">${icon("expand")}</button></div></div>
     <div class="side" id="cv-side"><div class="muted small">Loading controls …</div></div></div>`;
@@ -885,7 +900,7 @@ async function liveTab(cam, body, sheet) {
   const showMasks = n => { mb.hidden = !n; mb.innerHTML = `${icon("mask")} ${n} privacy zone${n === 1 ? "" : "s"} active`; };
   showMasks((ptz.masks_active || cam.masks_active || []).length);
   side.innerHTML = `
-    ${cam.live ? "" : `<div class="note small">This Ring camera runs on battery, so it shows live video only during an event. Is it wired? Switch on <b>Wired</b> in its settings – then it is live at any time.</div>`}
+    ${cam.type === "ring" ? `<div class="note small">Ring starts its stream only now – the live picture follows in a few seconds. In the camera overview Ring shows a new picture every 10 seconds (its stream stays closed, so Ring's own motion detection keeps working).</div>` : ""}
     ${ptz.supported ? `<div class="group"><div class="label">Pan &amp; tilt</div>
       <div class="pad">${["up_left", "up", "up_right", "left", "", "right", "down_left", "down", "down_right"].map(d => d
         ? `<button data-dir="${d}" class="${DIAG[d] !== undefined ? "diag" : ""}" style="--r:${DIAG[d] || 0}deg" aria-label="${d}">${icon(DIAG[d] !== undefined ? "up" : d)}</button>`
@@ -922,20 +937,17 @@ async function liveTab(cam, body, sheet) {
 /* ---------- settings tab of a camera */
 async function settingsTab(cam, body, sheet) {
   const managed = cam.source === "ha";
-  const s = { capture: cam.capture || "both", record: RECORD[cam.record] ? cam.record : "events", detect: cam.detect, objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
+  const s = { capture: cam.capture || "both", record: cam.type === "ring" ? null : RECORD[cam.record] ? cam.record : "events", objects: [...(cam.objects || [])], motion_sensitivity: cam.motion_sensitivity || 50 };
   body.innerHTML = `<div class="content"><div class="muted small">Loading …</div></div>`;
   const extra = await api(`ui/cameras/${enc(cam.id)}/settings`).catch(() => ({ ptz: "auto", masks: [] }));
   if (!body.isConnected) return;
   const n = (extra.masks || []).length;
   body.innerHTML = `<div class="content">
-    ${managed ? settingsHtml(s) : `<div class="note">This camera was set up in an older version of Alcedo. To change recording and detection, press <b>Remove</b> and add it again with <b>Add camera</b> – that takes a few seconds and needs no login if Home Assistant knows the camera.</div>`}
+    ${managed ? settingsHtml(s, [cam.type]) : `<div class="note">This camera was set up in an older version of Alcedo. To change recording and detection, press <b>Remove</b> and add it again with <b>Add camera</b> – that takes a few seconds and needs no login if Home Assistant knows the camera.</div>`}
     <div class="glass list">
-      <div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
+      ${cam.type === "ring" ? "" : `<div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
-        <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>
-      ${cam.type === "ring" ? `<div class="row"><div class="ico blue">⚡</div><div class="grow"><b>Wired (always on)</b>
-        <span class="muted small">Mains powered Ring: live view at any time. Off = battery: live view only during events. Either way the picture comes from Ring's snapshots (every 10 s) and events from Ring's own motion detection.</span></div>
-        <label class="switch"><input type="checkbox" id="wired" ${extra.wired ? "checked" : ""}><span></span></label></div>` : ""}
+        <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>`}
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div></div>
@@ -949,10 +961,6 @@ async function settingsTab(cam, body, sheet) {
     try {
       const extraChanges = {}, payload = settingsPayload(s);
       if (ptzMode !== (extra.ptz || "auto")) extraChanges.ptz = ptzMode;
-      const wiredBox = $("#wired", body);
-      if (wiredBox && wiredBox.checked !== !!extra.wired) {
-        extraChanges.wired = wiredBox.checked;
-      }
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: payload });
       if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
       sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);
@@ -966,21 +974,27 @@ async function settingsTab(cam, body, sheet) {
     catch (err) { rm.disabled = false; if (err.status === 404) { sheet.close(); toast(`${cam.name} removed`); setTimeout(refresh, 3000); return; } toast("Removing failed: " + err.message); }
   };
 }
-function settingsHtml(s) {
+function settingsHtml(s, types) {
+  const kinds = [...new Set((types && types.length ? types : ["generic"]).map(t => (t === "reolink" || t === "ring" ? t : "other")))];
+  const onlyRing = kinds.length === 1 && kinds[0] === "ring";
+  const ai = INFO?.llm?.enabled
+    ? "Then the local AI looks at every alarm and keeps only what you chose below."
+    : "Tip: switch on the local AI review in Settings – it sorts out false alarms.";
+  s._motion = kinds.includes("other");
   return `
+    <div class="group"><div class="label">How Alcedo notices alarms</div>
+      <div class="note small">${kinds.map(k => detectInfo(k === "other" ? "generic" : k)).map(esc).join("<br>")}<br><span class="faint">${ai}</span></div></div>
     <div class="group"><div class="label">What should an alarm keep?</div>
       <div class="choices" data-pick="capture">${Object.entries(CAPTURE).map(([k, v]) => `<button type="button" class="choice${s.capture === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
-    <div class="group" data-when-video><div class="label">When to record?</div>
-      <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `<button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>
-    <div class="group"><div class="label">Who detects alarms?</div>
-      <div class="pills" data-pick="detect">${Object.entries(DETECT).map(([k, v]) => `<button type="button" class="${s.detect === k ? "on" : ""}" data-v="${k}">${v}</button>`).join("")}</div></div>
+    ${onlyRing ? "" : `<div class="group" data-when-video><div class="label">When to record?</div>
+      <div class="choices" data-pick="record">${Object.entries(RECORD).map(([k, v]) => `<button type="button" class="choice${s.record === k ? " on" : ""}" data-v="${k}"><span class="ic">${v.ic}</span><b>${v.t}</b><span>${v.d}</span></button>`).join("")}</div></div>`}
     <div class="group"><div class="label">Alarm for</div>
       <div class="pills" data-multi="objects">${OBJECTS.map(o => `<button type="button" class="${s.objects.includes(o) ? "on" : ""}" data-v="${o}">${LABELS[o]}</button>`).join("")}</div></div>
-    <div class="group" data-when-motion><div class="label">Motion detection sensitivity <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
+    <div class="group" data-when-motion><div class="label">Sensitivity of Alcedo's motion detection <span class="faint" data-sens-val>${s.motion_sensitivity}</span></div>
       <input class="range" type="range" min="1" max="100" value="${s.motion_sensitivity}" data-sens></div>`;
 }
 function bindSettings(root, s) {
-  const sync = () => { $$("[data-when-video]", root).forEach(el => { el.hidden = s.capture === "images"; }); $$("[data-when-motion]", root).forEach(el => { el.hidden = !["motion", "both", "auto"].includes(s.detect); }); };
+  const sync = () => { $$("[data-when-video]", root).forEach(el => { el.hidden = s.capture === "images"; }); $$("[data-when-motion]", root).forEach(el => { el.hidden = !s._motion; }); };
   $$("[data-pick]", root).forEach(g => $$("button", g).forEach(b => { b.onclick = () => { s[g.dataset.pick] = b.dataset.v; $$("button", g).forEach(x => x.classList.toggle("on", x === b)); sync(); }; }));
   $$("[data-multi]", root).forEach(g => $$("button", g).forEach(b => { b.onclick = () => { b.classList.toggle("on"); s.objects = $$("button.on", g).map(x => x.dataset.v); }; }));
   const range = $("[data-sens]", root);
@@ -989,9 +1003,8 @@ function bindSettings(root, s) {
 }
 function settingsPayload(s) {
   const out = { capture: s.capture, objects: s.objects.length ? s.objects.join(", ") : "person, vehicle", motion_sensitivity: s.motion_sensitivity };
-  if (s.capture !== "images") out.record = s.record;
-  if (s.detect !== "auto") out.detect = s.detect;
-  return out;
+  if (s.capture !== "images" && s.record) out.record = s.record;
+  return out;  // detection: Alcedo's standard for the camera type
 }
 
 /* ================================================================== privacy mask editor */
@@ -1101,7 +1114,7 @@ async function maskEditor(cam, extra) {
 /* ================================================================== camera wizard */
 function cameraWizard() {
   const w = { step: 0, mode: "new", keys: [], offers: [], name: "", address: "", username: "admin", password: "", result: null, error: "", channels: [], added: [],
-    s: { capture: "both", record: "events", detect: "auto", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
+    s: { capture: "both", record: "events", objects: ["person", "vehicle"], motion_sensitivity: 50 } };
   let polling = null;
   const sheet = openSheet(`<header><h3 id="wz-title"></h3><button class="x" data-close>${icon("x")}</button></header>
     <div class="steps">${"<i></i>".repeat(5)}</div><div class="content" id="wz-body"></div><footer id="wz-foot"></footer>`, false, () => clearTimeout(polling));
@@ -1137,7 +1150,8 @@ function cameraWizard() {
       w.status = data.status || (data.connected ? "connected" : "waiting");
       w.waited = (w.waited || 0) + 1;
       w.offers = data.cameras;
-      w.keys = [...w.keys.filter(k => w.offers.some(o => o.key === k)), ...w.offers.filter(o => !known.has(o.key)).map(o => o.key)];
+      // preselect new suggestions - but not the ones the user does not want
+      w.keys = [...w.keys.filter(k => w.offers.some(o => o.key === k)), ...w.offers.filter(o => !known.has(o.key) && !o.hidden).map(o => o.key)];
       if (!data.connected) { renderOffers(false, false); polling = setTimeout(load, 4000); return; }
       if (!fresh && tries < 8) { tries += 1; polling = setTimeout(load, 1500); }
       renderOffers(true, fresh || tries >= 8);
@@ -1166,12 +1180,26 @@ function cameraWizard() {
         : `<div class="note">Update the Alcedo NVR integration – then your Home Assistant cameras appear here.</div>`;
       next.hidden = true; return;
     }
-    list.innerHTML = `<div class="models">${w.offers.map(o => `<div class="model${w.keys.includes(o.key) ? " on" : ""}" data-key="${esc(o.key)}" style="cursor:pointer">
+    const row = o => `<div class="model${w.keys.includes(o.key) ? " on" : ""}" data-key="${esc(o.key)}" style="cursor:pointer">
         <div class="ico">${icon("cam")}</div><div class="grow"><b>${esc(o.name)}</b><span class="muted small">${esc(ORIGIN[o.origin] || o.origin)}${o.address ? " · " + esc(o.address) : ""}</span></div>
-        <span style="color:var(--teal);font-weight:800;width:18px">${w.keys.includes(o.key) ? "✓" : ""}</span></div>`).join("")}</div>
+        <span style="color:var(--teal);font-weight:800;width:18px">${w.keys.includes(o.key) ? "✓" : ""}</span>
+        <button class="btn s" data-hide="${esc(o.key)}" data-hidden="${o.hidden ? 1 : 0}">${o.hidden ? "Suggest again" : "Not wanted"}</button></div>`;
+    const visible = w.offers.filter(o => !o.hidden), hidden = w.offers.filter(o => o.hidden);
+    list.innerHTML = `${visible.length ? `<div class="models">${visible.map(row).join("")}</div>` : `<div class="note small">No new cameras – the ones below are hidden.</div>`}
+      ${hidden.length ? `<details style="margin-top:10px"><summary class="muted small">Not wanted (${hidden.length}) – still available</summary><div class="models" style="margin-top:8px">${hidden.map(row).join("")}</div></details>` : ""}
       <span class="faint small">Alcedo uses the stream and login Home Assistant already has – nothing to enter.</span>`;
     $$("[data-key]", list).forEach(el => { el.onclick = () => {
       const k = el.dataset.key; w.keys = w.keys.includes(k) ? w.keys.filter(x => x !== k) : [...w.keys, k]; renderOffers(connected, final);
+    }; });
+    $$("[data-hide]", list).forEach(b => { b.onclick = async ev => {
+      ev.stopPropagation();
+      const k = b.dataset.hide, hide = b.dataset.hidden !== "1";
+      try {
+        await hideOffers([k], hide);
+        w.offers = w.offers.map(o => (o.key === k ? { ...o, hidden: hide } : o));
+        if (hide) w.keys = w.keys.filter(x => x !== k);
+        renderOffers(connected, final); renderBanner();
+      } catch (err) { toast("Failed: " + err.message); }
     }; });
     next.hidden = !w.keys.length;
     next.textContent = w.keys.length > 1 ? `Take over ${w.keys.length} cameras` : "Take over camera";
@@ -1243,7 +1271,8 @@ function cameraWizard() {
   /* ---- step 4: how Alcedo works with the camera(s) */
   function settings() {
     title.textContent = "How should Alcedo work?";
-    body.innerHTML = settingsHtml(w.s); bindSettings(body, w.s);
+    const types = w.mode === "ha" ? w.offers.filter(o => w.keys.includes(o.key)).map(o => o.type) : [w.result?.type || "generic"];
+    body.innerHTML = settingsHtml(w.s, types); bindSettings(body, w.s);
     const n = w.mode === "ha" ? w.keys.length : 1;
     foot.innerHTML = `<button class="btn" id="back">Back</button><span class="spacer"></span><button class="btn primary" id="next">${n > 1 ? `Add ${n} cameras` : "Add camera"}</button>`;
     $("#back", foot).onclick = () => { w.step = w.mode === "ha" ? 0 : 3; render(); };

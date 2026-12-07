@@ -52,7 +52,7 @@ def test_parse_options_and_urls():
     assert ins.main_url.endswith("@192.168.1.21:554/11") and ins.sub_url.endswith(":554/12")
     assert ins.objects == ("person", "animal")
     assert not ins.use_https
-    assert gen.detect == "motion" and gen.sub_url == "rtsp://x/main"
+    assert gen.detect == "both" and gen.sub_url == "rtsp://x/main"  # standard: own motion
     assert "password" not in reo.public_dict()
 
 

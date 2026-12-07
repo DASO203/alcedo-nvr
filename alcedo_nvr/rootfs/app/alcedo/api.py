@@ -125,6 +125,7 @@ class Api:
         r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
         r.add_get(f"{prefix}/cameras/offers", self.offers_list)
         r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
+        r.add_post(f"{prefix}/cameras/offers/hide", self.offers_hide)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.ws", self.camera_live_ws)
@@ -210,8 +211,7 @@ class Api:
 
     def _live_source(self, request: web.Request) -> tuple[Any, str, int]:
         cam = self._camera(request)
-        if cam.battery_saving and self.app.events.active(cam.id) is None:
-            raise web.HTTPConflict(text="Ring: live view only during an event (saves battery)")
+        # Ring too: someone asked for the live view (the grid never opens it by itself)
         url = cam.sub_url or cam.main_url
         if not url:
             raise web.HTTPNotFound(text="no stream")
@@ -667,9 +667,20 @@ class Api:
                 "status": status,
                 "last_contact": self.last_api_ok or None,
                 "updated": self.app.offers.updated,
-                "cameras": self.app.offers.public(),
+                "cameras": self.app.offers.public(self.app.settings.load()["hidden_offers"]),
             }
         )
+
+    async def offers_hide(self, request: web.Request) -> web.Response:
+        """Body: {"keys": [...], "hidden": true|false} - suggestions the user does not want."""
+        body = await self._body(request)
+        keys = body.get("keys")
+        if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+            raise web.HTTPBadRequest(text="keys: list of strings required")
+        hidden = await asyncio.to_thread(
+            self.app.settings.set_offers_hidden, keys, bool(body.get("hidden", True))
+        )
+        return web.json_response({"hidden": hidden})
 
     async def offers_add(self, request: web.Request) -> web.Response:
         """Body: {"keys": [...], "settings": {capture, record, detect, objects, ...}}."""

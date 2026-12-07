@@ -102,7 +102,14 @@ def test_validate_llm():
 
 def test_settings_roundtrip_and_parse(tmp_path):
     store = Settings(tmp_path / "settings.json")
-    assert store.load() == {"llm": {}, "cameras": {}, "detected": {}, "order": [], "removed": []}
+    assert store.load() == {
+        "llm": {},
+        "cameras": {},
+        "detected": {},
+        "order": [],
+        "removed": [],
+        "hidden_offers": [],
+    }
     store.update_llm({"enabled": True, "url": "http://ai:11434", "model": "gemma3:4b"})
     store.update_camera(
         "einfahrt",
@@ -280,6 +287,7 @@ def test_offers_from_home_assistant(tmp_path):
 
         def __init__(self) -> None:
             self.offers = Offers()
+            self.settings = Settings(tmp_path / "settings.json")
             self.managed = ManagedCameras(tmp_path / "cameras.json")
             self.cfg = parse_options({"cameras": []})
             self.cameras = {}
@@ -568,10 +576,9 @@ def test_order_and_wired_ring(tmp_path):
     }
     cfg = parse_options(opts, [], store.load())
     _tor, klingel, akku = cfg.cameras
-    # wired Ring: live at any time, but still no permanent stream (Ring's motion detection)
-    assert klingel.type == "ring" and klingel.wired and not klingel.battery_saving
+    # every Ring: no permanent stream (Ring's motion detection), live view on request
+    assert klingel.type == "ring" and klingel.battery_saving
     assert klingel.record == "on_demand" and klingel.detect == "camera"
-    # battery Ring: live only during events
     assert akku.battery_saving and akku.record == "on_demand" and akku.detect == "camera"
 
     from alcedo.__main__ import AlcedoApp
@@ -698,7 +705,7 @@ def test_ffmpeg_reason_is_readable_and_redacted():
 
 
 def test_ring_pictures_from_home_assistant(monkeypatch):
-    """Ring outside events: ring-mqtt's snapshot, never the stream (wired: stream fallback)."""
+    """Ring outside events: ring-mqtt's snapshot; the stream only for a known wired camera."""
     import asyncio
 
     from alcedo import __main__ as main_mod
@@ -730,6 +737,10 @@ def test_ring_pictures_from_home_assistant(monkeypatch):
         def __init__(self, ok):
             self.ok = ok
 
+        async def on_battery(self, cam):
+            # Home Assistant: Akku has a battery sensor, Kabel none
+            return {"akku": True, "kabel": False}.get(cam.id)
+
         async def image(self, cam):
             if not self.ok:
                 raise LookupError("no snapshot entity in Home Assistant")
@@ -744,7 +755,7 @@ def test_ring_pictures_from_home_assistant(monkeypatch):
         assert await app._ring_picture(akku) == b"jpg-ha" and not grabbed
         app.ha_cameras = Ha(False)
         assert await app._ring_picture(kabel) == b"jpg-stream"  # wired: one frame
-        with pytest.raises(LookupError, match="battery"):
+        with pytest.raises(LookupError, match="next event"):
             await app._ring_picture(akku)  # battery: never wake it for a picture
         assert grabbed == ["rtsp://ring:8554/b_live"]
 
@@ -778,3 +789,36 @@ def test_scaled_pictures_are_cached(monkeypatch):
         assert calls == [800, 1920]
 
     asyncio.run(run())
+
+
+def test_hidden_suggestions(tmp_path):
+    """Suggestions the user does not want stay hidden, but can be brought back."""
+    from alcedo.offers import Offers
+
+    store = Settings(tmp_path / "settings.json")
+    assert store.set_offers_hidden(["ring:a", "entity:b"], True) == ["ring:a", "entity:b"]
+    assert store.set_offers_hidden(["ring:a"], False) == ["entity:b"]
+    offers = Offers()
+    offers.replace(
+        [
+            {"key": "entity:b", "camera": {"name": "Garage", "rtsp_main": "rtsp://h/1"}},
+            {"key": "entity:c", "camera": {"name": "Hof", "rtsp_main": "rtsp://h/2"}},
+        ]
+    )
+    listed = {o["key"]: o["hidden"] for o in offers.public(store.load()["hidden_offers"])}
+    assert listed == {"entity:b": True, "entity:c": False}
+
+
+def test_ring_recordings_start_fast_and_are_re_encoded(tmp_path):
+    """Ring: few key frames - re-encode (no frozen smearing), probe 1 s instead of 5 s."""
+    from alcedo.media import Recorder
+
+    def args(on_demand):
+        rec = Recorder("tuer", "rtsp://h/x", tmp_path, 10, lambda *_: None, on_demand=on_demand)
+        return rec._args()
+
+    ring, normal = args(True), args(False)
+    assert "libx264" in ring and "-analyzeduration" in ring and "+genpts" in ring
+    assert ring[ring.index("-c:v") + 1] == "libx264" and "-force_key_frames" in ring
+    assert normal[normal.index("-c:v") + 1] == "copy" and "-analyzeduration" not in normal
+    assert "+genpts+discardcorrupt" in normal
