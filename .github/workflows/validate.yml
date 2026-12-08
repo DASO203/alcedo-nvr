@@ -63,16 +63,25 @@ jobs:
       - name: Build the app
         run: |
           docker build             --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.13-alpine3.21             -t alcedo-test alcedo_nvr
-      - name: Test cameras (RTSP server + two streams)
+      - name: Test cameras (RTSP server that publishes two test streams itself)
         run: |
+          cat > mediamtx.yml <<'EOF'
+          paths:
+            # normal camera: moving picture, key frame every 2 s
+            hof:
+              runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
+              runOnInitRestart: yes
+            # like Ring: key frame only every 20 s
+            klingel_live:
+              runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 300 -keyint_min 300 -sc_threshold 0 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
+              runOnInitRestart: yes
+          EOF
           docker network create alcedo
-          docker run -d --name rtsp --network alcedo -p 8554:8554 bluenviron/mediamtx:1.9.3
-          sleep 3
-          # normal camera: moving picture, key frame every 2 s
-          nohup ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15             -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p             -f rtsp rtsp://127.0.0.1:8554/hof > hof.log 2>&1 &
-          # like Ring: key frame only every 20 s
-          nohup ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15             -c:v libx264 -preset ultrafast -tune zerolatency -g 300 -keyint_min 300 -sc_threshold 0             -pix_fmt yuv420p -f rtsp rtsp://127.0.0.1:8554/klingel_live > klingel.log 2>&1 &
-          sleep 3
+          docker run -d --name rtsp --network alcedo -p 8554:8554             -v "$PWD/mediamtx.yml:/mediamtx.yml" bluenviron/mediamtx:1.9.3-ffmpeg
+          for i in $(seq 1 30); do
+            ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name               rtsp://127.0.0.1:8554/hof > /dev/null 2>&1 && break
+            sleep 1
+          done
           ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height rtsp://127.0.0.1:8554/hof
       - name: Start the app with the test cameras
         run: |
@@ -104,7 +113,9 @@ jobs:
           python tests/stream_e2e.py "$KEY" e2e/media/alcedo/export
       - name: App log
         if: always()
-        run: docker logs alcedo 2>&1 | tail -80
+        run: |
+          docker logs alcedo 2>&1 | tail -80
+          echo "--- RTSP server"; docker logs rtsp 2>&1 | tail -30
 
   ai:
     name: Alcedo AI build + end-to-end review (${{ matrix.model }})
