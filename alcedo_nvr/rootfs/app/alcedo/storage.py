@@ -3,14 +3,20 @@
 * Event-only cameras keep just a short ring buffer of segments (pre-roll).
 * Continuous cameras keep segments for ``retention_days``.
 * Events (snapshot + clip) are kept for ``retention_days``.
-* If the disk is fuller than ``max_storage_percent`` the oldest recordings are
-  removed first, then the oldest events. The export folder is never touched.
+* ``max_storage_percent`` is Alcedo's own share of the disk. Only when Alcedo's
+  data is above it, the oldest recordings and then the oldest events are removed
+  (at most EVENTS_PER_RUN events per run). The export folder is never touched.
+* When the disk is about to run full because of *other* data (backups, other
+  apps, an update), only the short pre-roll buffers are freed - events are
+  never deleted for someone else's data. (Before 0.9.6 the fill level of the
+  whole disk counted, and Alcedo could delete all its events.)
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 import shutil
 import time
@@ -21,6 +27,8 @@ from .media import Segment, list_segments
 
 _LOGGER = logging.getLogger(__name__)
 INTERVAL = 300
+MIN_FREE = 2 * 1024**3  # bytes: below this the disk is about to run full
+EVENTS_PER_RUN = 20  # disk pressure removes at most this many events per run (5 min)
 
 
 def expired_segments(segments: list[Segment], keep_seconds: float, now: float) -> list[Segment]:
@@ -33,6 +41,29 @@ def disk_percent(path: str) -> float:
     return usage.used / usage.total * 100
 
 
+def folder_bytes(path: Path, skip: Path | None = None) -> int:
+    """Size of everything below *path* (without *skip*, e.g. the export folder)."""
+    total = 0
+    stack = [path]
+    skip_s = str(skip) if skip else None
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.path != skip_s:
+                        stack.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+    return total
+
+
 class Retention:
     def __init__(self, cfg: AppConfig, store: EventStore) -> None:
         self._cfg = cfg
@@ -41,6 +72,8 @@ class Retention:
         self.last_run: float | None = None
         self.deleted_segments = 0
         self.deleted_events = 0
+        self.own_bytes: int | None = None  # Alcedo's data (shown in the web UI)
+        self.disk_total: int | None = None
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="retention")
@@ -87,36 +120,68 @@ class Retention:
                     await asyncio.to_thread(clip.unlink, True)
         for event in await self._store.older_than(now - keep_events):
             await self._delete_event(event)
-        # disk pressure
         if storage.exists():
-            for _ in range(200):
-                if await asyncio.to_thread(disk_percent, str(storage)) <= cfg.max_storage_percent:
-                    break
-                if not await self._free_some(storage):
-                    _LOGGER.warning(
-                        "Disk above %s%% but nothing left to delete", cfg.max_storage_percent
-                    )
-                    break
+            await self._disk_pressure(storage)
         self.last_run = now
 
-    async def _free_some(self, storage: Path) -> bool:
+    async def _disk_pressure(self, storage: Path) -> None:
+        """Free space - but only Alcedo's own data, and only as much as needed."""
+        cfg = self._cfg
+        export = Path(cfg.export.local_path)
+        own = await asyncio.to_thread(folder_bytes, storage, export)
+        usage = await asyncio.to_thread(shutil.disk_usage, str(storage))
+        self.own_bytes, self.disk_total = own, usage.total
+        limit = usage.total * cfg.max_storage_percent / 100
+        over_share = own - limit  # Alcedo itself uses more than its share
+        short = MIN_FREE - usage.free  # the disk is about to run full
+        need = max(over_share, short, 0)
+        if need <= 0:
+            return
+        freed = await self._free_segments(storage, need)
+        if over_share > freed:
+            events = await self._store.oldest(EVENTS_PER_RUN)
+            for event in events:
+                await self._delete_event(event)
+            if events:
+                _LOGGER.info(
+                    "Alcedo uses %.1f GB, more than its share (%s%% of the disk): "
+                    "removed the %d oldest events",
+                    own / 1e9,
+                    cfg.max_storage_percent,
+                    len(events),
+                )
+        elif short > freed:
+            _LOGGER.warning(
+                "The disk is almost full (%.1f GB free), mostly not by Alcedo (%.1f GB) - "
+                "no events are deleted. Free space in Home Assistant (e.g. old backups).",
+                usage.free / 1e9,
+                own / 1e9,
+            )
+
+    async def _free_segments(self, storage: Path, need: float) -> int:
+        """Remove the oldest recording segments (never the newest of a camera)."""
         segments: list[Segment] = []
         for cam in self._cfg.cameras:
             found = await asyncio.to_thread(list_segments, storage / "segments" / cam.id)
             segments.extend(found[:-1])
         segments.sort()
-        if segments:
-            for seg in segments[:50]:
-                await asyncio.to_thread(seg.path.unlink, True)
-                self.deleted_segments += 1
-            _LOGGER.info("Disk pressure: removed %d oldest segments", min(50, len(segments)))
-            return True
-        events = await self._store.oldest(20)
-        for event in events:
-            await self._delete_event(event)
-        if events:
-            _LOGGER.info("Disk pressure: removed %d oldest events", len(events))
-        return bool(events)
+        freed, removed = 0, 0
+        for seg in segments:
+            if freed >= need:
+                break
+            try:
+                size = seg.path.stat().st_size
+            except OSError:
+                continue
+            await asyncio.to_thread(seg.path.unlink, True)
+            freed += size
+            removed += 1
+            self.deleted_segments += 1
+        if removed:
+            _LOGGER.info(
+                "Disk pressure: removed %d oldest segments (%.1f GB)", removed, freed / 1e9
+            )
+        return freed
 
     async def _delete_event(self, event: dict) -> None:
         paths = [event.get("clip_path"), event.get("snapshot_path"), *event.get("images", [])]

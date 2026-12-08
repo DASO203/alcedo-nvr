@@ -408,6 +408,13 @@ class AlcedoApp:
                 "path": str(storage),
                 "used_percent": round(disk_percent(str(storage)), 1) if storage.exists() else None,
                 "max_percent": self.cfg.max_storage_percent,
+                # Alcedo's own data (max_percent applies to this, not to the whole disk)
+                "own_percent": round(100 * self.retention.own_bytes / self.retention.disk_total, 1)
+                if self.retention.own_bytes is not None and self.retention.disk_total
+                else None,
+                "own_gb": round(self.retention.own_bytes / 1e9, 2)
+                if self.retention.own_bytes is not None
+                else None,
                 "retention_days": self.cfg.retention_days,
             },
             "llm": {

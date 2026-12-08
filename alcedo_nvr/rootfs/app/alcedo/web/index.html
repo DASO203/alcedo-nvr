@@ -509,9 +509,12 @@ document.addEventListener("click", ev => {
 /* ================================================================== data */
 async function loadInfo() {
   INFO = await api("ui/info");
-  const used = INFO.storage.used_percent;
-  const level = used == null ? "" : used > INFO.storage.max_percent ? "bad" : used > INFO.storage.max_percent - 10 ? "warn" : "ok";
-  $("#chip-disk").innerHTML = `<span class="dot ${level}"></span>Storage ${used ?? "?"} %`;
+  // Alcedo's own share of the disk (the limit applies to it), the whole disk as tooltip
+  const st = INFO.storage, own = st.own_percent, used = st.used_percent;
+  const level = own == null ? "" : own > st.max_percent ? "bad" : own > st.max_percent - 10 || used > 95 ? "warn" : "ok";
+  const chip = $("#chip-disk");
+  chip.innerHTML = `<span class="dot ${level}"></span>Storage ${own ?? "…"} %`;
+  chip.title = `Alcedo uses ${st.own_gb ?? "?"} GB (${own ?? "?"} % of the disk, limit ${st.max_percent} %). The whole disk is ${used ?? "?"} % full.`;
   $("#chip-ver").textContent = `v${INFO.version}`;
   // the browser still shows an older UI than the app runs: load the new one (once)
   if (UI_VERSION !== "__ALCEDO_" + "VERSION__" && INFO.version !== UI_VERSION && store.get("reloaded") !== INFO.version) {
@@ -871,7 +874,7 @@ async function storageSettings() {
     <div class="group"><div class="label">Recordings</div>
       <div class="two">
         ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"')}
-        ${field("max_storage_percent", "Use at most (% of the disk)", 'type="number" min="10" max="98"')}
+        ${field("max_storage_percent", "Alcedo may use at most (% of the disk)", 'type="number" min="10" max="98"')}
         ${field("pre_seconds", "Seconds before an alarm", 'type="number" min="0" max="60"')}
         ${field("post_seconds", "Seconds after an alarm", 'type="number" min="2" max="120"')}
       </div>

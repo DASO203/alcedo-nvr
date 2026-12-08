@@ -468,3 +468,41 @@ def test_export_target_check(tmp_path):
     results = asyncio.run(Exporter(cfg).test())
     assert results["local"] == "ok" and (tmp_path / "x").is_dir()
     assert results["sftp"] == "no server address"
+
+
+def test_disk_pressure_never_deletes_events_for_other_data(tmp_path, monkeypatch):
+    """A disk full of *other* data (backups, an update) must not cost Alcedo its events."""
+    import asyncio
+    from collections import namedtuple
+
+    from alcedo import storage as storage_mod
+    from alcedo.config import parse_options
+
+    store_dir = tmp_path / "store"
+    (store_dir / "events").mkdir(parents=True)
+    (store_dir / "events" / "clip.mp4").write_bytes(b"x" * 1000)  # Alcedo: 1 kB
+    cfg = parse_options({"cameras": [], "storage_path": str(store_dir), "max_storage_percent": 85})
+    Usage = namedtuple("Usage", "total used free")
+    deleted = []
+
+    class Store:
+        async def older_than(self, ts):
+            return []
+
+        async def oldest(self, n):
+            return [{"id": f"e{i}", "images": []} for i in range(n)]
+
+        async def delete(self, event_id):
+            deleted.append(event_id)
+
+    ret = storage_mod.Retention(cfg, Store())
+    # disk 99 % full - by other data
+    monkeypatch.setattr(
+        storage_mod.shutil, "disk_usage", lambda p: Usage(10**12, 99 * 10**10, 10**8)
+    )
+    asyncio.run(ret.run_once())
+    assert deleted == [] and ret.own_bytes == 1000
+    # Alcedo itself above its share: the oldest events go, at most 20 per run
+    monkeypatch.setattr(storage_mod, "folder_bytes", lambda p, skip=None: 9 * 10**11)
+    asyncio.run(ret.run_once())
+    assert len(deleted) == storage_mod.EVENTS_PER_RUN

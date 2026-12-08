@@ -159,7 +159,7 @@ Open a camera in the web UI: live picture (MJPEG, a few frames per second from t
 |---|---|---|
 | `storage_path` | `/media/alcedo` | Use a large disk or NAS share mounted as *media* in Home Assistant (Settings → System → Storage). Exclude it from backups. |
 | `retention_days` | 7 | events and continuous recordings |
-| `max_storage_percent` | 85 | above: oldest recordings first, then oldest events are deleted |
+| `max_storage_percent` | 85 | Alcedo's own share of the disk. Above it: oldest recordings first, then oldest events (20 per run). If the disk runs full because of other data, Alcedo only frees its pre-roll buffers and never deletes events. |
 | `export_only_confirmed` | true | |
 | `export_local` / `export_local_path` | true / `/media/alcedo/export` | hand-over folder (e.g. pCloud Sync watch folder). All files of all cameras land directly in this folder, named `2026-12-02_08-27-38_Einfahrt.mp4` / `.jpg` (local time). |
 | `export_remote` | false | `remote_protocol`: `sftp` (recommended), `ftps`, `ftp` (unencrypted) |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.6 - 2026-12-08
+
+- **Events could be deleted for no reason**: the storage limit (*max_storage_percent*) looked at how full the whole Home Assistant disk is. When other data filled it above the limit (backups, other apps, the new image during an app update), Alcedo deleted its recordings and then its events - possibly all of them, because deleting them could not bring the disk below the limit. The limit is now Alcedo's own share of the disk: only when Alcedo's own data is above it, the oldest recordings and then the oldest events go (at most 20 per run). If the disk runs full because of other data, Alcedo only frees its short pre-roll buffers and writes a warning - events are never deleted for that. The *Storage* chip shows Alcedo's own share (hover for the whole disk).
+- **Automatic tests with real video streams**: every change now runs the app against test cameras in CI - a normal camera, a still camera and a Ring-like camera with a key frame only every 20 seconds. Checked: still pictures, live view, Alcedo's motion detection, alarm clips (every frame decoded), picture series, the Ring on-demand recording and the export.
+
 ## 0.9.5 - 2026-12-08
 
 - **Ring: video, live view and picture series work again**: 0.9.4 let ffmpeg look at a stream for only 1 second before starting. ffmpeg needs a key frame to know the picture size, and Ring sends them rarely - so Ring recordings, the live view and the pictures of an event failed (only Home Assistant's snapshot was left). Streams are probed normally again; the re-encoded Ring recordings from 0.9.4 stay.
