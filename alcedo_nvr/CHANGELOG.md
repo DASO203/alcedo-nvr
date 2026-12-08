@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.7 - 2026-12-08
+
+- **WebDAV upload**: besides SFTP, FTPS and FTP, alarms can now be uploaded by WebDAV - Nextcloud, Synology, QNAP, many web hosts. In *Settings → Storage & export* (and the Configuration tab) choose *WebDAV*; the server can be a host name or a full address such as `https://cloud.example.com/remote.php/dav/files/me`. The target folder is created by itself. New option *Check the server certificate* (FTPS and WebDAV) for a NAS with a self-signed certificate.
+- **"Check stream" for every camera** (camera settings): opens the camera's stream once, like a recording, and shows whether a picture arrives, the video format and - if it fails - the reason and ffmpeg's output to copy. Error messages no longer end in a meaningless last line (e.g. "No picture: 1"): the last line that explains something is shown, and the log gets ffmpeg's last lines.
+
 ## 0.9.6 - 2026-12-08
 
 - **Events could be deleted for no reason**: the storage limit (*max_storage_percent*) looked at how full the whole Home Assistant disk is. When other data filled it above the limit (backups, other apps, the new image during an app update), Alcedo deleted its recordings and then its events - possibly all of them, because deleting them could not bring the disk below the limit. The limit is now Alcedo's own share of the disk: only when Alcedo's own data is above it, the oldest recordings and then the oldest events go (at most 20 per run). If the disk runs full because of other data, Alcedo only frees its short pre-roll buffers and writes a warning - events are never deleted for that. The *Storage* chip shows Alcedo's own share (hover for the whole disk).

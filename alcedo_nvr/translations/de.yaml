@@ -64,9 +64,10 @@ configuration:
     name: Export per SFTP / FTPS / FTP
   remote_protocol:
     name: Protokoll
-    description: sftp (empfohlen), ftps (verschlüsselt) oder ftp (unverschlüsselt, nur im lokalen Netz).
+    description: sftp (empfohlen), webdav (z. B. Nextcloud, Synology, QNAP), ftps (verschlüsselt) oder ftp (unverschlüsselt, nur im lokalen Netz).
   remote_host:
     name: Server
+    description: Hostname oder IP. WebDAV nimmt auch eine vollständige Adresse, z. B. https://cloud.example.com/remote.php/dav/files/ich (Nextcloud).
   remote_port:
     name: Port
   remote_username:
@@ -80,5 +81,8 @@ configuration:
     description: >-
       Server-Schlüssel festlegen, z. B. "ssh-ed25519 AAAA...". Leer = der Schlüssel der ersten
       Verbindung wird gespeichert und danach geprüft (Trust on first use).
+  remote_tls_verify:
+    name: Server-Zertifikat prüfen
+    description: FTPS und WebDAV. Nur für ein NAS mit selbst signiertem Zertifikat im eigenen Netz ausschalten.
   log_level:
     name: Log-Level

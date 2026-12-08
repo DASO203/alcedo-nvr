@@ -23,7 +23,7 @@ import logging
 from aiohttp import WSMsgType, web
 
 from .masks import Mask, drawbox_filter
-from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted
+from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted, ffmpeg_tail
 
 _LOGGER = logging.getLogger(__name__)
 BOUNDARY = "alcedoframe"
@@ -136,8 +136,9 @@ class LiveStreams:
                 with contextlib.suppress(ProcessLookupError):
                     await proc.wait()
                 if not sent:
-                    error = ffmpeg_reason(await proc.stderr.read(), error or "no picture")
-                    _LOGGER.warning("Live view: %s", error)
+                    stderr = await proc.stderr.read()
+                    error = ffmpeg_reason(stderr, error or "no picture")
+                    _LOGGER.warning("Live view: %s (ffmpeg: %s)", error, ffmpeg_tail(stderr))
             failures = 0 if sent else failures + 1
             if not sent:
                 yield error

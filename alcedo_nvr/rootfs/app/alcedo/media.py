@@ -16,6 +16,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,11 +92,56 @@ def recording_ranges(
 
 
 def ffmpeg_reason(stderr: bytes | str, fallback: str) -> str:
-    """Last meaningful ffmpeg error line, without "[rtsp @ 0x..]" and credentials."""
+    """Last meaningful ffmpeg error line, without "[rtsp @ 0x..]" and credentials.
+
+    Lines without a word (e.g. a lone "1") are skipped - the reason is above them.
+    """
     text = stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    last = re.sub(r"^\[[^\]]*\]\s*", "", lines[-1]) if lines else fallback
-    return ffmpeg_redacted([last or fallback])
+    lines = [re.sub(r"^\[[^\]]*\]\s*", "", ln.strip()) for ln in text.splitlines()]
+    useful = [ln for ln in lines if re.search(r"[A-Za-z]{3}", ln)]
+    return ffmpeg_redacted([useful[-1] if useful else fallback])
+
+
+def ffmpeg_tail(stderr: bytes | str, lines: int = 6) -> str:
+    """The last lines of ffmpeg's output for the log (credentials removed)."""
+    text = stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
+    out = [ffmpeg_redacted([ln.strip()]) for ln in text.splitlines() if ln.strip()]
+    return " | ".join(out[-lines:])
+
+
+async def check_stream(url: str, timeout: float = 45) -> dict:
+    """Open a stream like a recording does and report what ffmpeg says (web UI button)."""
+    args = [
+        FFMPEG, "-hide_banner", "-loglevel", "info", "-nostdin",
+        "-rtsp_transport", "tcp", "-timeout", "20000000",
+        "-i", url, "-an", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+    ]  # fmt: skip
+    started = time.monotonic()
+    proc = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        data, err = await asyncio.wait_for(proc.communicate(), timeout)
+        timed_out = False
+    except TimeoutError:
+        proc.kill()
+        data, err = b"", (await proc.stderr.read()) if proc.stderr else b""
+        timed_out = True
+    text = err.decode(errors="replace")
+    log = [ffmpeg_redacted([ln.rstrip()]) for ln in text.splitlines() if ln.strip()][-30:]
+    video = next((ln.strip() for ln in log if "Video:" in ln), "")
+    ok = bool(data) and data[:2] == b"\xff\xd8"
+    return {
+        "ok": ok,
+        "seconds": round(time.monotonic() - started, 1),
+        "video": video,
+        "reason": ""
+        if ok
+        else (
+            f"no picture within {timeout:.0f} s" if timed_out else ffmpeg_reason(err, "no picture")
+        ),
+        "log": log,
+    }
 
 
 def ffmpeg_redacted(args: list[str]) -> str:
@@ -236,7 +282,7 @@ class Recorder:
                         self._proc.kill()
                 raise
             self._on_status(self._cam_id, False)
-            message = (stderr or b"").decode(errors="replace").strip().splitlines()[-1:] or [""]
+            message = [ffmpeg_tail(stderr or b"", 4)]
             _LOGGER.warning(
                 "Recorder %s stopped (%s), restarting", self._cam_id, ffmpeg_redacted([message[0]])
             )
@@ -278,6 +324,7 @@ async def grab_frame(url: str, timeout: float = 40) -> bytes:
         proc.kill()
         raise TimeoutError(f"no picture within {timeout:.0f} s") from None
     if not data:
+        _LOGGER.warning("Picture from the stream failed: %s", ffmpeg_tail(err))
         raise RuntimeError(ffmpeg_reason(err, "no frame received"))
     return data
 

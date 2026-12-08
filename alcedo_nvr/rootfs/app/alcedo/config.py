@@ -177,6 +177,7 @@ class ExportConfig:
     password: str = field(repr=False)
     path: str
     host_key: str
+    tls_verify: bool = True  # FTPS / WebDAV: check the server certificate
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,6 +368,7 @@ def parse_options(
             password=data.get("remote_password") or "",
             path=data.get("remote_path") or "/alcedo",
             host_key=data.get("remote_host_key") or "",
+            tls_verify=bool(data.get("remote_tls_verify", True)),
         ),
         log_level=data.get("log_level", "info"),
     )

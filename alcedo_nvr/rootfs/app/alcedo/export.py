@@ -1,4 +1,4 @@
-"""Export of finished events: local folder and/or FTP / FTPS / SFTP push.
+"""Export of finished events: local folder and/or SFTP / FTPS / FTP / WebDAV push.
 
 All pictures and videos of all cameras go into one folder (no sub folders);
 their names carry the local date, time and camera
@@ -10,6 +10,7 @@ hand-over point for the pCloud Sync integration: add it as watch folder there
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import ftplib
 import logging
@@ -17,11 +18,14 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import shutil
 import ssl
+from typing import Any
+from urllib.parse import quote
 
 from .config import ExportConfig
 
 _LOGGER = logging.getLogger(__name__)
 KNOWN_HOSTS = Path("/data/sftp_known_hosts")
+LOGIN_HINT = "check user name and password"
 
 
 def remote_dir(base: str) -> str:
@@ -53,10 +57,7 @@ class Exporter:
         if self._cfg.remote and self._cfg.host:
             folder = remote_dir(self._cfg.path)
             try:
-                if self._cfg.protocol == "sftp":
-                    await self._sftp(files, folder)
-                else:
-                    await asyncio.to_thread(self._ftp, files, folder)
+                await self._remote(files, folder)
                 results[self._cfg.protocol] = "ok"
             except Exception as err:
                 results[self._cfg.protocol] = f"{type(err).__name__}: {err}"[:200]
@@ -83,14 +84,70 @@ class Exporter:
             else:
                 folder = remote_dir(self._cfg.path)
                 try:
-                    if self._cfg.protocol == "sftp":
-                        await asyncio.wait_for(self._sftp([], folder), 30)
-                    else:
-                        await asyncio.wait_for(asyncio.to_thread(self._ftp, [], folder), 30)
+                    await asyncio.wait_for(self._remote([], folder), 30)
                     results[self._cfg.protocol] = "ok"
                 except Exception as err:
                     results[self._cfg.protocol] = f"{type(err).__name__}: {err}"[:200]
         return results
+
+    async def _remote(self, files: list[Path], folder: str) -> None:
+        protocol = self._cfg.protocol
+        if protocol == "sftp":
+            await self._sftp(files, folder)
+        elif protocol == "webdav":
+            await self._webdav(files, folder)
+        else:
+            await asyncio.to_thread(self._ftp, files, folder)
+
+    def webdav_base(self) -> str:
+        """Server address: a full URL (Nextcloud: .../remote.php/dav/files/<user>) or a host."""
+        host = self._cfg.host.strip().rstrip("/")
+        if host.startswith(("http://", "https://")):
+            return host
+        port = self._cfg.port if self._cfg.port not in (0, 21, 22) else 443
+        scheme = "http" if port in (80, 5005, 8080) else "https"
+        default = 443 if scheme == "https" else 80
+        return f"{scheme}://{host}" + (f":{port}" if port != default else "")
+
+    async def _webdav(self, files: list[Path], folder: str) -> None:
+        """WebDAV: create the folder (MKCOL, step by step) and upload (PUT)."""
+        import aiohttp
+
+        cfg = self._cfg
+        base = self.webdav_base()
+        headers = {}
+        if cfg.username:  # Basic auth (over HTTPS), built here: works with every aiohttp
+            token = base64.b64encode(f"{cfg.username}:{cfg.password}".encode()).decode()
+            headers["Authorization"] = f"Basic {token}"
+        ssl_opt: Any = None if cfg.tls_verify else False
+        timeout = aiohttp.ClientTimeout(total=600, connect=15)
+        async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
+            current = ""
+            for part in [p for p in folder.split("/") if p]:
+                current += "/" + quote(part)
+                async with session.request("MKCOL", base + current, ssl=ssl_opt) as resp:
+                    # 201 created, 405 / 301 exists already
+                    if resp.status in (401, 403):
+                        raise PermissionError(
+                            f"WebDAV: {resp.status} - check user name and password"
+                        )
+                    if resp.status >= 400 and resp.status not in (405, 409):
+                        raise OSError(f"WebDAV: folder {current}: HTTP {resp.status}")
+            async with session.request(
+                "PROPFIND", base + current + "/", headers={"Depth": "0"}, ssl=ssl_opt
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise PermissionError(f"WebDAV: {resp.status} - {LOGIN_HINT}")
+                if resp.status not in (200, 207):
+                    raise OSError(
+                        f"WebDAV: folder {current or '/'} not usable (HTTP {resp.status})"
+                    )
+            for file in files:
+                url = f"{base}{current}/{quote(file.name)}"
+                with file.open("rb") as handle:
+                    async with session.put(url, data=handle, ssl=ssl_opt) as resp:
+                        if resp.status not in (200, 201, 204):
+                            raise OSError(f"WebDAV: upload of {file.name}: HTTP {resp.status}")
 
     @staticmethod
     def _test_local(target: Path) -> None:
@@ -110,8 +167,12 @@ class Exporter:
     def _ftp(self, files: list[Path], folder: str) -> None:
         cfg = self._cfg
         if cfg.protocol == "ftps":
+            context = ssl.create_default_context()
+            if not cfg.tls_verify:  # NAS with a self-signed certificate (user choice)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
             ftp: ftplib.FTP = ftplib.FTP_TLS(  # noqa: S321 - user choice, encrypted
-                context=ssl.create_default_context(), timeout=30
+                context=context, timeout=30
             )
         else:
             ftp = ftplib.FTP(timeout=30)  # noqa: S321 - plain FTP only if the user selects it

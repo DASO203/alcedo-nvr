@@ -506,3 +506,75 @@ def test_disk_pressure_never_deletes_events_for_other_data(tmp_path, monkeypatch
     monkeypatch.setattr(storage_mod, "folder_bytes", lambda p, skip=None: 9 * 10**11)
     asyncio.run(ret.run_once())
     assert len(deleted) == storage_mod.EVENTS_PER_RUN
+
+
+def test_webdav_export(tmp_path):
+    """WebDAV: folders are created step by step (MKCOL), files uploaded (PUT)."""
+    import asyncio
+    import base64
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo.config import parse_options
+    from alcedo.export import Exporter
+
+    folders, stored, calls = set(), {}, []
+    good = "Basic " + base64.b64encode(b"nas:pw").decode()
+
+    async def handler(request):
+        calls.append(request.method)
+        if request.headers.get("Authorization") != good:
+            return web.Response(status=401)
+        path = request.path.rstrip("/")
+        if request.method == "MKCOL":
+            if path in folders:
+                return web.Response(status=405)
+            folders.add(path)
+            return web.Response(status=201)
+        if request.method == "PROPFIND":
+            return web.Response(status=207 if path in folders else 404)
+        if request.method == "PUT":
+            stored[request.path] = await request.read()
+            return web.Response(status=201)
+        return web.Response(status=400)
+
+    clip = tmp_path / "2026-12-08_08-53-57_Front door.mp4"
+    clip.write_bytes(b"video")
+
+    async def run():
+        app = web.Application()
+        app.router.add_route("*", "/{tail:.*}", handler)
+        server = TestServer(app)
+        await server.start_server()
+        base = {
+            "cameras": [],
+            "export_local": False,
+            "export_remote": True,
+            "remote_protocol": "webdav",
+            "remote_host": str(server.make_url("/dav")),
+            "remote_username": "nas",
+            "remote_password": "pw",
+            "remote_path": "/cams/alcedo",
+        }
+        exporter = Exporter(parse_options(base).export)
+        assert await exporter.test() == {"webdav": "ok"}
+        assert await exporter.export("tor", "2026-12-08", [clip]) == {"webdav": "ok"}
+        wrong = Exporter(parse_options({**base, "remote_password": "x"}).export)
+        result = (await wrong.test())["webdav"]
+        await server.close()
+        return result
+
+    wrong = asyncio.run(run())
+    assert folders == {"/dav/cams", "/dav/cams/alcedo"}
+    assert stored == {"/dav/cams/alcedo/2026-12-08_08-53-57_Front door.mp4": b"video"}
+    assert "user name and password" in wrong
+    host_only = parse_options(
+        {
+            "cameras": [],
+            "remote_protocol": "webdav",
+            "remote_host": "nas.local",
+            "remote_port": 5006,
+        }
+    ).export
+    assert Exporter(host_only).webdav_base() == "https://nas.local:5006"

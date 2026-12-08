@@ -1,5 +1,5 @@
 name: Alcedo NVR
-version: "0.9.6"
+version: "0.9.7"
 slug: alcedo_nvr
 description: Lean local NVR for Reolink, Instar & RTSP cameras with local AI (vision LLM) alarm review
 url: https://github.com/DASO203/alcedo-nvr
@@ -52,6 +52,7 @@ options:
   remote_password: ""
   remote_path: /alcedo
   remote_host_key: ""
+  remote_tls_verify: true
   log_level: info
 schema:
   cameras:
@@ -91,11 +92,12 @@ schema:
   export_local: bool
   export_local_path: str
   export_remote: bool
-  remote_protocol: list(sftp|ftps|ftp)
+  remote_protocol: list(sftp|ftps|ftp|webdav)
   remote_host: str?
   remote_port: port
   remote_username: str?
   remote_password: password?
   remote_path: str
   remote_host_key: str?
+  remote_tls_verify: bool
   log_level: list(debug|info|warning|error)

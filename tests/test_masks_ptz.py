@@ -826,3 +826,13 @@ def test_ring_recordings_are_re_encoded(tmp_path):
     assert ring[ring.index("-c:v") + 1] == "libx264" and "-force_key_frames" in ring
     assert normal[normal.index("-c:v") + 1] == "copy" and "-analyzeduration" not in normal
     assert "+genpts+discardcorrupt" in normal
+
+
+def test_ffmpeg_reason_skips_lines_without_words():
+    """'No picture: 1' - the reason is in a line above the lone number."""
+    from alcedo.media import ffmpeg_reason, ffmpeg_tail
+
+    err = b"[rtsp @ 0x1] method DESCRIBE failed: 401 Unauthorized\n1\n"
+    assert ffmpeg_reason(err, "x") == "method DESCRIBE failed: 401 Unauthorized"
+    assert ffmpeg_reason(b"1\n", "no picture") == "no picture"
+    assert ffmpeg_tail(b"a\nrtsp://u:pw@h/x failed\n1\n") == "a | rtsp://***@h/x failed | 1"

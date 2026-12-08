@@ -885,19 +885,20 @@ async function storageSettings() {
         ${toggle("export_local", "Copy to a folder", "e.g. a NAS share – also the hand-over folder for pCloud Sync.")}
       </div>
       <div data-when="export_local">${field("export_local_path", "Folder", 'autocomplete="off"', "Inside /media or /share. All pictures and videos of all cameras go into this one folder.")}</div>
-      <div class="glass list" style="margin-top:10px">${toggle("export_remote", "Upload to a server", "SFTP (recommended), FTPS or FTP – e.g. a NAS or a web server.")}</div>
+      <div class="glass list" style="margin-top:10px">${toggle("export_remote", "Upload to a server", "SFTP, WebDAV (e.g. Nextcloud, Synology, QNAP), FTPS or FTP.")}</div>
       <div data-when="export_remote">
         <div class="two">
-          <label class="field">Protocol<select data-k="remote_protocol">${["sftp", "ftps", "ftp"].map(v => `<option value="${v}" ${o.remote_protocol === v ? "selected" : ""}>${v.toUpperCase()}</option>`).join("")}</select></label>
+          <label class="field">Protocol<select data-k="remote_protocol">${[["sftp", "SFTP"], ["webdav", "WebDAV"], ["ftps", "FTPS"], ["ftp", "FTP"]].map(([v, t]) => `<option value="${v}" ${o.remote_protocol === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
           ${field("remote_port", "Port", 'type="number" min="1" max="65535"')}
         </div>
-        ${field("remote_host", "Server", 'autocomplete="off" placeholder="nas.local or 192.168.1.10"')}
+        ${field("remote_host", "Server", 'autocomplete="off" placeholder="nas.local or 192.168.1.10"', '<span data-when-webdav>WebDAV: a host or the full address, e.g. https://cloud.example.com/remote.php/dav/files/me (Nextcloud).</span>')}
         <div class="two">
           ${field("remote_username", "User name", 'autocomplete="off"')}
           <label class="field">Password<input data-k="remote_password" type="password" autocomplete="new-password" placeholder="${o.remote_password_set ? "unchanged" : ""}"></label>
         </div>
         ${field("remote_path", "Folder on the server", 'autocomplete="off"')}
         <div data-when-sftp>${field("remote_host_key", "Host key (optional)", 'autocomplete="off" placeholder="ssh-ed25519 AAAA…"', "Pins the server's key. Empty: trusted on the first connection.")}</div>
+        <div class="glass list" data-when-tls style="margin-top:10px">${toggle("remote_tls_verify", "Check the server certificate", "Switch off only for a NAS with a self-signed certificate in your own network.")}</div>
       </div>
       <button class="btn" id="st-test" style="margin-top:10px">Test export</button>
       <div id="st-result"></div></div>`;
@@ -915,7 +916,10 @@ async function storageSettings() {
   };
   const sync = () => {
     $$("[data-when]", body).forEach(el => { el.hidden = !$(`[data-k="${el.dataset.when}"]`, body).checked; });
-    $$("[data-when-sftp]", body).forEach(el => { el.hidden = $('[data-k="remote_protocol"]', body).value !== "sftp"; });
+    const proto = $('[data-k="remote_protocol"]', body).value;
+    $$("[data-when-sftp]", body).forEach(el => { el.hidden = proto !== "sftp"; });
+    $$("[data-when-webdav]", body).forEach(el => { el.hidden = proto !== "webdav"; });
+    $$("[data-when-tls]", body).forEach(el => { el.hidden = !["ftps", "webdav"].includes(proto); });
     const n = Object.keys(collect()).length;
     save.disabled = !data.editable || !n;
     $("#st-hint", sheet).textContent = n ? `${n} change${n > 1 ? "s" : ""}` : "";
@@ -923,7 +927,7 @@ async function storageSettings() {
   inputs.forEach(el => { el.oninput = el.onchange = sync; });
   $('[data-k="remote_protocol"]', body).onchange = ev => {
     const port = $('[data-k="remote_port"]', body);
-    if (["21", "22", ""].includes(port.value)) port.value = ev.target.value === "sftp" ? 22 : 21;
+    if (["21", "22", "443", ""].includes(port.value)) port.value = { sftp: 22, webdav: 443 }[ev.target.value] || 21;
     sync();
   };
   sync();
@@ -1051,6 +1055,9 @@ async function settingsTab(cam, body, sheet) {
       ${cam.type === "ring" ? "" : `<div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
         <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>`}
+      <div class="row"><div class="ico blue">${icon("cam")}</div><div class="grow"><b>Check stream</b>
+        <span class="muted small">Opens the camera's video stream once, like a recording – and shows what went wrong if it fails.</span>
+        <div id="check-out"></div></div><button class="btn s" id="check-stream">Check</button></div>
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div></div>
@@ -1059,6 +1066,20 @@ async function settingsTab(cam, body, sheet) {
   let ptzMode = extra.ptz || "auto";
   $$("#ptz-mode button", body).forEach(b => { b.onclick = () => { ptzMode = b.dataset.m; $$("#ptz-mode button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
   $("#open-masks", body).onclick = () => maskEditor(cam, extra);
+  $("#check-stream", body).onclick = async ev => {
+    const btn = ev.currentTarget, out = $("#check-out", body);
+    btn.disabled = true;
+    out.innerHTML = `<div class="muted small" style="margin-top:6px">Opening the stream – this can take up to 45 seconds (Ring starts it first) …</div>`;
+    try {
+      const r = await api(`ui/cameras/${enc(cam.id)}/check`, { method: "POST" });
+      out.innerHTML = `<div class="note ${r.ok ? "" : "bad"} small" style="margin-top:6px">${r.ok
+          ? `<b>Works</b> – first picture after ${r.seconds} s${r.video ? `<br><span class="faint">${esc(r.video)}</span>` : ""}`
+          : `<b>No picture:</b> ${esc(r.reason)}`}
+        <div class="faint small" style="margin-top:4px">Stream: ${esc(r.stream || "")}</div></div>
+        ${r.log.length ? `<details style="margin-top:6px"><summary class="muted small">ffmpeg output (for support)</summary><pre class="log">${esc(r.log.join("\n"))}</pre></details>` : ""}`;
+    } catch (err) { out.innerHTML = `<div class="note bad small" style="margin-top:6px">${esc(err.message)}</div>`; }
+    btn.disabled = false;
+  };
   $("#save", body).onclick = async ev => {
     ev.currentTarget.disabled = true;
     try {

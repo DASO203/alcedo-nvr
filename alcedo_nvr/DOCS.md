@@ -162,8 +162,9 @@ Open a camera in the web UI: live picture (MJPEG, a few frames per second from t
 | `max_storage_percent` | 85 | Alcedo's own share of the disk. Above it: oldest recordings first, then oldest events (20 per run). If the disk runs full because of other data, Alcedo only frees its pre-roll buffers and never deletes events. |
 | `export_only_confirmed` | true | |
 | `export_local` / `export_local_path` | true / `/media/alcedo/export` | hand-over folder (e.g. pCloud Sync watch folder). All files of all cameras land directly in this folder, named `2026-12-02_08-27-38_Einfahrt.mp4` / `.jpg` (local time). |
-| `export_remote` | false | `remote_protocol`: `sftp` (recommended), `ftps`, `ftp` (unencrypted) |
+| `export_remote` | false | `remote_protocol`: `sftp` (recommended), `webdav` (Nextcloud, Synology, QNAP …), `ftps`, `ftp` (unencrypted). WebDAV: `remote_host` may be a full address, e.g. `https://cloud.example.com/remote.php/dav/files/me` |
 | `remote_host_key` | – | pin the SFTP host key; empty = trust on first use (stored in `/data/sftp_known_hosts`) |
+| `remote_tls_verify` | true | FTPS / WebDAV: check the server certificate (switch off only for a NAS with a self-signed certificate) |
 
 ## Security
 - API (port 8765) only with the random API key (`/data/api_key`); the web UI only through Home Assistant Ingress.

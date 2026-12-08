@@ -16,10 +16,10 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .app_options import EDITABLE, public as public_options, validate_changes
 from .builtin_ai import SupervisorError
-from .config import LlmConfig, parse_options
+from .config import LlmConfig, parse_options, redact
 from .export import Exporter
 from .llm import LlmReviewer
-from .media import scale_jpeg
+from .media import check_stream, scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
 from .probe import ProbeError, probe_camera
 from .ptz import PtzError
@@ -134,6 +134,7 @@ class Api:
         r.add_get(f"{prefix}/cameras/offers", self.offers_list)
         r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
         r.add_post(f"{prefix}/cameras/offers/hide", self.offers_hide)
+        r.add_post(f"{prefix}/cameras/{{camera}}/check", self.camera_check)
         r.add_get(f"{prefix}/config", self.config_get)
         r.add_patch(f"{prefix}/config", self.config_update)
         r.add_post(f"{prefix}/config/test-export", self.config_test_export)
@@ -489,6 +490,24 @@ class Api:
         return web.json_response({"saved": saved, "restarting": True})
 
     # --------------------------------------------------------------- app options
+
+    async def camera_check(self, request: web.Request) -> web.Response:
+        """Open the camera's stream once and report ffmpeg's view (diagnosis button)."""
+        cam = self._camera(request)
+        url = cam.main_url
+        if not url:
+            raise web.HTTPNotFound(text="no stream address")
+        result = await check_stream(url)
+        _LOGGER.info(
+            "Stream check %s: %s %s", cam.name, "ok" if result["ok"] else "failed", result["reason"]
+        )
+        return web.json_response(
+            {
+                **result,
+                "stream": cam.stream_id,
+                "log": [redact(ln, self.app.cfg) for ln in result["log"]],
+            }
+        )
 
     async def config_get(self, request: web.Request) -> web.Response:
         """Storage, export and AI options - the same values as the Configuration tab."""
