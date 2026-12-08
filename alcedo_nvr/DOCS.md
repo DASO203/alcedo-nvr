@@ -4,6 +4,9 @@ Lean local NVR for **Reolink**, **INSTAR**, **Ring (via RTSP)** and any **RTSP**
 
 🇩🇪 Deutsche Anleitung: [README.de.md](https://github.com/DASO203/alcedo-nvr/blob/main/README.de.md)
 
+
+**Everything below can also be changed in the web UI** (*Settings → Storage & export*, *Local AI review*) - both places always show the same values.
+
 ## How it works
 
 1. **Recording** – the main stream is stored 1:1 (`ffmpeg -c copy`, no re-encoding) in short segments below `storage_path/segments/<camera>`.

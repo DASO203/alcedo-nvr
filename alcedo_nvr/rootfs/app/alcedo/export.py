@@ -68,6 +68,37 @@ class Exporter:
             _LOGGER.info("Exported %s to %s", files[0].stem, ", ".join(results))
         return results
 
+    async def test(self) -> dict[str, str]:
+        """Check the configured targets without exporting anything (web UI button)."""
+        results: dict[str, str] = {}
+        if self._cfg.local:
+            try:
+                await asyncio.to_thread(self._test_local, Path(self._cfg.local_path))
+                results["local"] = "ok"
+            except OSError as err:
+                results["local"] = str(err)
+        if self._cfg.remote:
+            if not self._cfg.host:
+                results[self._cfg.protocol] = "no server address"
+            else:
+                folder = remote_dir(self._cfg.path)
+                try:
+                    if self._cfg.protocol == "sftp":
+                        await asyncio.wait_for(self._sftp([], folder), 30)
+                    else:
+                        await asyncio.wait_for(asyncio.to_thread(self._ftp, [], folder), 30)
+                    results[self._cfg.protocol] = "ok"
+                except Exception as err:
+                    results[self._cfg.protocol] = f"{type(err).__name__}: {err}"[:200]
+        return results
+
+    @staticmethod
+    def _test_local(target: Path) -> None:
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / ".alcedo-write-test"
+        probe.write_bytes(b"ok")
+        probe.unlink()
+
     @staticmethod
     def _copy_local(files: list[Path], target: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)

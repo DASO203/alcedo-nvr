@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import WSMsgType, web
 
 from . import __version__
+from .app_options import EDITABLE, public as public_options, validate_changes
 from .builtin_ai import SupervisorError
-from .config import LlmConfig
+from .config import LlmConfig, parse_options
+from .export import Exporter
 from .llm import LlmReviewer
 from .media import scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
@@ -98,11 +100,17 @@ class Api:
             self._runners.append(runner)
         _LOGGER.info("API on :8765, UI (Ingress) on :8099")
 
+    @property
+    def running(self) -> bool:
+        return bool(self._runners)
+
     async def stop(self) -> None:
+        """Only when the app shuts down - camera restarts keep the web server running."""
         for ws in list(self._sockets):
             await ws.close()
         for runner in self._runners:
             await runner.cleanup()
+        self._runners.clear()
 
     def _routes(self, application: web.Application, prefix: str) -> None:
         r = application.router
@@ -126,6 +134,9 @@ class Api:
         r.add_get(f"{prefix}/cameras/offers", self.offers_list)
         r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
         r.add_post(f"{prefix}/cameras/offers/hide", self.offers_hide)
+        r.add_get(f"{prefix}/config", self.config_get)
+        r.add_patch(f"{prefix}/config", self.config_update)
+        r.add_post(f"{prefix}/config/test-export", self.config_test_export)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.ws", self.camera_live_ws)
@@ -454,6 +465,19 @@ class Api:
             saved = await asyncio.to_thread(self.app.settings.update_llm, body)
         except ValueError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
+        if self.app.app_options.editable:
+            # also in the app options: the Configuration tab shows the same AI settings
+            try:
+                llm = {f"llm_{k}": v for k, v in saved.items() if f"llm_{k}" in EDITABLE}
+                if not llm.get("llm_url"):
+                    llm.pop("llm_url", None)  # the app schema needs a URL there
+                changes = validate_changes(llm)
+                await self.app.app_options.update(changes)
+                # the app options are the one place now - no shadow copy that would
+                # hide later changes in the Configuration tab
+                await asyncio.to_thread(self.app.settings.clear_llm)
+            except (ValueError, SupervisorError) as err:
+                _LOGGER.warning("AI settings kept in the web UI only: %s", err)
         _LOGGER.info(
             "AI settings saved: %s %s at %s (%s)",
             saved.get("provider", ""),
@@ -463,6 +487,42 @@ class Api:
         )
         self.app.request_reload()
         return web.json_response({"saved": saved, "restarting": True})
+
+    # --------------------------------------------------------------- app options
+
+    async def config_get(self, request: web.Request) -> web.Response:
+        """Storage, export and AI options - the same values as the Configuration tab."""
+        options = await asyncio.to_thread(self.app.app_options.read)
+        return web.json_response(
+            {"options": public_options(options), "editable": self.app.app_options.editable}
+        )
+
+    async def config_update(self, request: web.Request) -> web.Response:
+        body = await self._body(request)
+        try:
+            changes = validate_changes(body.get("options", body))
+            options = await self.app.app_options.update(changes)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except SupervisorError as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        _LOGGER.info("App options changed in the web UI: %s", ", ".join(sorted(changes)))
+        self.app.request_reload()
+        return web.json_response({"options": public_options(options), "restarting": True})
+
+    async def config_test_export(self, request: web.Request) -> web.Response:
+        """Try the export targets - with the values in the form (not saved yet)."""
+        body = await self._body(request)
+        try:
+            changes = validate_changes(body.get("options", body))
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        current = await asyncio.to_thread(self.app.app_options.read)
+        cfg = parse_options({**current, **changes, "cameras": []}).export
+        results = await Exporter(cfg).test()
+        return web.json_response(
+            {"results": results, "ok": all(v == "ok" for v in results.values())}
+        )
 
     async def api_key(self, request: web.Request) -> web.Response:
         return web.json_response(
@@ -743,9 +803,9 @@ class Api:
             # camera from the app options: remove it there; if Alcedo may not
             # change its options, it just stops using the camera
             try:
-                if not self.app.builtin.available:
+                if not self.app.app_options.editable:
                     raise SupervisorError("no access to the Supervisor")
-                await self.app.builtin.remove_option_camera(cam.name)
+                await self.app.app_options.remove_camera(cam.name)
             except SupervisorError as err:
                 _LOGGER.info("%s stays in the app options (%s) - hidden instead", cam.name, err)
                 await asyncio.to_thread(self.app.settings.hide_option_camera, cam.name)

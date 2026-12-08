@@ -405,6 +405,11 @@
     <div class="title"><div><h1>Settings</h1><div class="sub" id="set-sub"></div></div></div>
     <h2>Cameras <button class="btn s" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Add</button></h2>
     <div class="glass list" id="set-cams"></div>
+    <h2>Recording &amp; export</h2>
+    <div class="glass list">
+      <div class="row tap" data-action="storage"><div class="ico orange"><svg class="i"><use href="#i-cam"/></svg></div>
+        <div class="grow"><b>Storage &amp; export</b><span class="muted small" id="set-storage">Retention, export to a folder, NAS, FTP or SFTP</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+    </div>
     <h2>Intelligence</h2>
     <div class="glass list">
       <div class="row tap" data-action="ai"><div class="ico blue"><svg class="i"><use href="#i-spark"/></svg></div>
@@ -498,6 +503,7 @@ document.addEventListener("click", ev => {
   const act = ev.target.closest("[data-action]"); if (!act) return;
   if (act.dataset.action === "add-camera") cameraWizard();
   if (act.dataset.action === "ai") aiGuide();
+  if (act.dataset.action === "storage") storageSettings();
 });
 
 /* ================================================================== data */
@@ -845,6 +851,100 @@ function renderSettings() {
     : INFO.llm.configured ? "Set up, but switched off" : "Not set up yet – start the guide";
 }
 $("#conn-show").onclick = async () => { const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn").hidden = false; $("#conn-show").hidden = true; };
+
+/* ================================================================== storage & export
+   The same values as the Configuration tab of the app: saving here changes them there. */
+async function storageSettings() {
+  const sheet = openSheet(`<header><h3>Storage &amp; export</h3><button class="x" data-close>${icon("x")}</button></header>
+    <div class="content" id="st-body"><div class="muted small">Loading …</div></div>
+    <footer><span class="faint small" id="st-hint"></span><span class="spacer"></span><button class="btn primary" id="st-save" disabled>Save</button></footer>`);
+  const body = $("#st-body", sheet);
+  let data;
+  try { data = await api("ui/config"); } catch (err) { body.innerHTML = `<div class="note bad">${esc(err.message)}</div>`; return; }
+  const o = data.options;
+  const field = (key, label, attrs = "", hint = "") => `<label class="field">${label}<input data-k="${key}" value="${esc(o[key] ?? "")}" ${attrs}>${hint ? `<span class="faint small">${hint}</span>` : ""}</label>`;
+  const toggle = (key, label, hint) => `<div class="row"><div class="grow"><b>${label}</b><span class="muted small">${hint}</span></div>
+      <label class="switch"><input type="checkbox" data-k="${key}" ${o[key] ? "checked" : ""}><span></span></label></div>`;
+  body.innerHTML = `
+    ${data.editable ? `<div class="note small">These are the settings of the app's <b>Configuration</b> tab – changes here appear there as well.</div>`
+      : `<div class="note warn small">Alcedo may not change its app options on this system. Change them in the app's Configuration tab.</div>`}
+    <div class="group"><div class="label">Recordings</div>
+      <div class="two">
+        ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"')}
+        ${field("max_storage_percent", "Use at most (% of the disk)", 'type="number" min="10" max="98"')}
+        ${field("pre_seconds", "Seconds before an alarm", 'type="number" min="0" max="60"')}
+        ${field("post_seconds", "Seconds after an alarm", 'type="number" min="2" max="120"')}
+      </div>
+      ${field("storage_path", "Recording folder", 'autocomplete="off"', "Inside /media or /share (a NAS share added in Home Assistant appears there).")}</div>
+    <div class="group"><div class="label">Export of alarms</div>
+      <div class="glass list">
+        ${toggle("export_only_confirmed", "Only confirmed alarms", "With the local AI: only alarms it confirmed are exported.")}
+        ${toggle("export_local", "Copy to a folder", "e.g. a NAS share – also the hand-over folder for pCloud Sync.")}
+      </div>
+      <div data-when="export_local">${field("export_local_path", "Folder", 'autocomplete="off"', "Inside /media or /share. All pictures and videos of all cameras go into this one folder.")}</div>
+      <div class="glass list" style="margin-top:10px">${toggle("export_remote", "Upload to a server", "SFTP (recommended), FTPS or FTP – e.g. a NAS or a web server.")}</div>
+      <div data-when="export_remote">
+        <div class="two">
+          <label class="field">Protocol<select data-k="remote_protocol">${["sftp", "ftps", "ftp"].map(v => `<option value="${v}" ${o.remote_protocol === v ? "selected" : ""}>${v.toUpperCase()}</option>`).join("")}</select></label>
+          ${field("remote_port", "Port", 'type="number" min="1" max="65535"')}
+        </div>
+        ${field("remote_host", "Server", 'autocomplete="off" placeholder="nas.local or 192.168.1.10"')}
+        <div class="two">
+          ${field("remote_username", "User name", 'autocomplete="off"')}
+          <label class="field">Password<input data-k="remote_password" type="password" autocomplete="new-password" placeholder="${o.remote_password_set ? "unchanged" : ""}"></label>
+        </div>
+        ${field("remote_path", "Folder on the server", 'autocomplete="off"')}
+        <div data-when-sftp>${field("remote_host_key", "Host key (optional)", 'autocomplete="off" placeholder="ssh-ed25519 AAAA…"', "Pins the server's key. Empty: trusted on the first connection.")}</div>
+      </div>
+      <button class="btn" id="st-test" style="margin-top:10px">Test export</button>
+      <div id="st-result"></div></div>`;
+  const inputs = $$("[data-k]", body), save = $("#st-save", sheet);
+  const value = el => el.type === "checkbox" ? el.checked : el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+  const collect = (onlyChanged = true) => {
+    const out = {};
+    inputs.forEach(el => {
+      const k = el.dataset.k, v = value(el);
+      if (k === "remote_password") { if (v) out[k] = v; return; }
+      if (v === null) return;
+      if (!onlyChanged || v !== (o[k] ?? (el.type === "checkbox" ? false : ""))) out[k] = v;
+    });
+    return out;
+  };
+  const sync = () => {
+    $$("[data-when]", body).forEach(el => { el.hidden = !$(`[data-k="${el.dataset.when}"]`, body).checked; });
+    $$("[data-when-sftp]", body).forEach(el => { el.hidden = $('[data-k="remote_protocol"]', body).value !== "sftp"; });
+    const n = Object.keys(collect()).length;
+    save.disabled = !data.editable || !n;
+    $("#st-hint", sheet).textContent = n ? `${n} change${n > 1 ? "s" : ""}` : "";
+  };
+  inputs.forEach(el => { el.oninput = el.onchange = sync; });
+  $('[data-k="remote_protocol"]', body).onchange = ev => {
+    const port = $('[data-k="remote_port"]', body);
+    if (["21", "22", ""].includes(port.value)) port.value = ev.target.value === "sftp" ? 22 : 21;
+    sync();
+  };
+  sync();
+  $("#st-test", body).onclick = async ev => {
+    const btn = ev.currentTarget, box = $("#st-result", body);
+    btn.disabled = true; box.innerHTML = `<div class="muted small" style="margin-top:8px">Testing …</div>`;
+    try {
+      // only the export fields: the test must not fail on unrelated values
+      const all = collect(false), only = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith("export_") || k.startsWith("remote_")));
+      const r = await api("ui/config/test-export", { method: "POST", body: { options: only } });
+      const rows = Object.entries(r.results);
+      box.innerHTML = rows.length ? `<div class="note ${r.ok ? "" : "bad"} small" style="margin-top:8px">${rows.map(([k, v]) => `<b>${k === "local" ? "Folder" : k.toUpperCase()}</b>: ${v === "ok" ? "works" : esc(v)}`).join("<br>")}</div>`
+        : `<div class="note small" style="margin-top:8px">No export is switched on.</div>`;
+    } catch (err) { box.innerHTML = `<div class="note bad small" style="margin-top:8px">${esc(err.message)}</div>`; }
+    btn.disabled = false;
+  };
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      await api("ui/config", { method: "PATCH", body: { options: collect() } });
+      sheet.close(); toast("Saved – also in the app's Configuration tab. The cameras restart briefly."); setTimeout(refresh, 3000);
+    } catch (err) { save.disabled = false; toast("Saving failed: " + err.message); }
+  };
+}
 
 /* ================================================================== sheets */
 function openSheet(html, wide = false, onClose = null) {

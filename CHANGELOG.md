@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5 - 2026-12-08
+
+- **Ring: video, live view and picture series work again**: 0.9.4 let ffmpeg look at a stream for only 1 second before starting. ffmpeg needs a key frame to know the picture size, and Ring sends them rarely - so Ring recordings, the live view and the pictures of an event failed (only Home Assistant's snapshot was left). Streams are probed normally again; the re-encoded Ring recordings from 0.9.4 stay.
+- **"Bad Gateway" when adding cameras (and other changes)**: after every change the app stopped its whole web server while the cameras restarted - every request in that moment got a 502 from Home Assistant. The web server now keeps running; only the cameras restart, and a change made during a restart is not lost.
+- **Storage & export in the web UI** (*Settings → Storage & export*): retention, disk limit, seconds before / after an alarm, recording folder, export to a folder (e.g. a NAS share in /media or /share), upload by SFTP, FTPS or FTP (server, port, user, password, folder, host key) - with a *Test export* button. These are the app's own options: a change in the web UI appears in the app's *Configuration* tab and the other way round. The AI settings of the web UI are kept there as well now.
+- **Changes to the app options apply at once**: the Supervisor writes them to the app only when it starts - removing a camera from the app options (or the new settings above) only took effect after an app restart. Alcedo now writes them itself right away.
+
 ## 0.9.4 - 2026-12-07
 
 - **Ring recordings without frozen, smeared pictures**: Ring streams (ring-mqtt) have very few key frames. The recording copied the video and dropped damaged packets - after a single loss, the still parts of the picture froze while moving parts smeared over them until the next key frame. Ring recordings are now re-encoded: every segment starts with a key frame and errors are concealed.

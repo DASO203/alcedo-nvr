@@ -18,6 +18,7 @@ import aiohttp
 
 from . import __version__
 from .api import Api
+from .app_options import AppOptions
 from .builtin_ai import BuiltinAI
 from .config import OPTIONS_FILE, AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
@@ -90,6 +91,8 @@ class AlcedoApp:
         offers: Offers | None = None,
         builtin: BuiltinAI | None = None,
         images: dict[str, Any] | None = None,
+        api: Api | None = None,
+        reload_event: asyncio.Event | None = None,
     ) -> None:
         self.cfg = cfg
         self.managed = managed or ManagedCameras()
@@ -97,6 +100,7 @@ class AlcedoApp:
         self.pulls = pulls or PullJobs()  # survives camera restarts
         self.offers = offers or Offers()  # cameras found in Home Assistant
         self.builtin = builtin or BuiltinAI()  # the "Alcedo AI" companion app
+        self.app_options = AppOptions(self.builtin)  # Configuration tab <-> web UI
         self.order: list[str] = self.settings.load()["order"]  # display order
         self.live = LiveStreams()
         self.ptz: dict[str, PtzController] = {}
@@ -104,7 +108,8 @@ class AlcedoApp:
         self._recorders: dict[str, Recorder] = {}
         self._motion: dict[str, MotionDetector] = {}
         self._switching: set[asyncio.Task] = set()
-        self.reload_requested = asyncio.Event()
+        # shared by all camera restarts: a change during a restart is not lost
+        self.reload_requested = reload_event or asyncio.Event()
         self._reload_timer: asyncio.TimerHandle | None = None
         self.cameras: dict[str, CameraConfig] = {c.id: c for c in cfg.cameras}
         self.api_key = load_api_key()
@@ -113,7 +118,10 @@ class AlcedoApp:
         self.store = EventStore(DATA / "events.db")
         self.reviewer = LlmReviewer(self.session, cfg.llm)
         self.exporter = Exporter(cfg.export)
-        self.api = Api(self)
+        # the web server keeps running while the cameras restart (no "Bad Gateway"
+        # for requests in that moment): it is handed from one camera set-up to the next
+        self.api = api or Api(self)
+        self.api.app = self
         self.events = EventManager(
             cfg,
             self.store,
@@ -422,7 +430,8 @@ class AlcedoApp:
 
     async def start(self) -> None:
         Path(self.cfg.storage_path).mkdir(parents=True, exist_ok=True)
-        await self.api.start()
+        if not self.api.running:
+            await self.api.start()
         for cam in self.cfg.cameras:
             if not cam.enabled:
                 continue
@@ -461,6 +470,8 @@ class AlcedoApp:
                 ",".join(cam.objects),
             )
         self.retention.start()
+        # connected clients (integration, web UI) learn about the new camera list
+        self.api.publish({"type": "hello", "info": await self.info()})
         self._warm = asyncio.create_task(self._warm_up(), name="warm-up")
         self._llm_watch = asyncio.create_task(self._watch_llm(), name="llm-watch")
         await self._announce()
@@ -509,7 +520,6 @@ class AlcedoApp:
         await self.events.stop()
         await self.timelapse.stop()
         await self.retention.stop()
-        await self.api.stop()
         await self.session.close()
         self.store.close()
 
@@ -587,17 +597,32 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     managed = ManagedCameras()
+    api: Api | None = None
+    reload_event = asyncio.Event()
     while True:
         _LOGGER.info("Alcedo NVR %s starting with %d camera(s)", __version__, len(cfg.cameras))
-        app = AlcedoApp(cfg, managed, settings, pulls, offers, builtin, images)
+        app = AlcedoApp(
+            cfg,
+            managed,
+            settings,
+            pulls,
+            offers,
+            builtin,
+            images,
+            api=api,
+            reload_event=reload_event,
+        )
+        api = app.api
         await app.start()
         stopping = asyncio.ensure_future(stop.wait())
-        reloading = asyncio.ensure_future(app.reload_requested.wait())
+        reloading = asyncio.ensure_future(reload_event.wait())
         await asyncio.wait({stopping, reloading}, return_when=asyncio.FIRST_COMPLETED)
         stopping.cancel()
         reloading.cancel()
+        reload_event.clear()  # changes from now on cause the next restart
         await app.stop()
         if stop.is_set():
+            await api.stop()
             _LOGGER.info("Stopped")
             return
         _LOGGER.info("Settings changed, restarting the cameras")

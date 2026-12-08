@@ -391,3 +391,80 @@ def test_instar_uses_own_motion_detection_by_default():
     ).cameras
     assert [c.detect for c in cams] == ["both", "both", "off"]
     assert cams[0].uses_motion and cams[0].uses_camera_events and cams[0].record == "events"
+
+
+def test_app_options_from_the_web_ui(tmp_path, monkeypatch):
+    """Changes go to the Supervisor (Configuration tab) and to options.json at once."""
+    import asyncio
+    import json
+
+    from alcedo import builtin_ai
+    from alcedo.app_options import AppOptions, public, validate_changes
+
+    path = tmp_path / "options.json"
+    stored = {
+        "cameras": [{"name": "Hof"}, {"name": "Tor"}],
+        "export_local": True,
+        "remote_password": "geheim",
+        "retention_days": 7,
+    }
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    monkeypatch.setattr(builtin_ai, "supervisor_token", lambda: "t")
+    posted = []
+
+    class Supervisor(builtin_ai.BuiltinAI):
+        async def _call(self, method, path_, body=None, timeout=30):
+            if method == "POST":
+                posted.append(body["options"])
+                return {}
+            return {"options": posted[-1] if posted else stored}
+
+    opts = AppOptions(Supervisor(), path)
+    assert public(opts.read())["remote_password_set"] and "remote_password" not in public(stored)
+    changes = validate_changes(
+        {
+            "retention_days": "14",
+            "export_remote": True,
+            "remote_protocol": "sftp",
+            "remote_host": "nas.local",
+            "remote_password": "",
+            "export_local_path": "/share/nas/alcedo",
+        }
+    )
+    assert "remote_password" not in changes  # empty = keep the stored one
+    asyncio.run(opts.update(changes))
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk == posted[-1] and on_disk["retention_days"] == 14
+    assert on_disk["remote_password"] == "geheim" and on_disk["remote_host"] == "nas.local"
+    asyncio.run(opts.remove_camera("Hof"))
+    assert [c["name"] for c in json.loads(path.read_text(encoding="utf-8"))["cameras"]] == ["Tor"]
+    for bad in (
+        {"export_local_path": "/etc"},
+        {"retention_days": 0},
+        {"storage_path": "/media/../x"},
+        {"remote_protocol": "http"},
+        {"cameras": []},
+        {"export_local": "yes"},
+    ):
+        with pytest.raises(ValueError):
+            validate_changes(bad)
+
+
+def test_export_target_check(tmp_path):
+    import asyncio
+
+    from alcedo.config import parse_options
+    from alcedo.export import Exporter
+
+    cfg = parse_options(
+        {
+            "cameras": [],
+            "export_local": True,
+            "export_local_path": str(tmp_path / "x"),
+            "export_remote": True,
+            "remote_host": "",
+        }
+    ).export
+    results = asyncio.run(Exporter(cfg).test())
+    assert results["local"] == "ok" and (tmp_path / "x").is_dir()
+    assert results["sftp"] == "no server address"

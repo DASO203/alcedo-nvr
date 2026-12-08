@@ -20,9 +20,9 @@ import re
 _LOGGER = logging.getLogger(__name__)
 
 SEGMENT_FORMAT = "%Y%m%dT%H%M%SZ"
-# ffmpeg looks at a stream for up to 5 s before it starts by default. 1 s is enough
-# for cameras and makes recordings, live view and pictures start seconds earlier.
-FAST_START = ["-analyzeduration", "1000000", "-probesize", "1000000"]
+# No shorter stream probing (-analyzeduration): ffmpeg needs a key frame to know the
+# picture size, and Ring sends them rarely - with 1 s, Ring recordings, live view and
+# pictures failed (0.9.4). ffmpeg stops probing as soon as it knows the streams anyway.
 FFMPEG = "ffmpeg"
 
 
@@ -153,7 +153,6 @@ class Recorder:
             "tcp",
             "-timeout",
             "10000000",
-            *(FAST_START if self._on_demand else []),
             "-avoid_negative_ts",
             "make_zero",
             "-fflags",
@@ -257,7 +256,6 @@ async def grab_frame(url: str, timeout: float = 40) -> bytes:
         "-nostdin",
         "-rtsp_transport",
         "tcp",
-        *FAST_START,
         "-i",
         url,
         "-an",

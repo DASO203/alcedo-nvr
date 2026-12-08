@@ -9,6 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "alcedo_nvr" / "rootfs" / "app"))
 
+from alcedo.app_options import AppOptions
+from alcedo.builtin_ai import BuiltinAI
 from alcedo.config import parse_options
 from alcedo.live import LiveStreams
 from alcedo.masks import Mask, Position, active_masks, drawbox_filter, view_matches
@@ -222,6 +224,7 @@ def test_settings_and_stream_api(tmp_path):
 
         def __init__(self) -> None:
             self.settings = Settings(tmp_path / "settings.json")
+            self.app_options = AppOptions(BuiltinAI(), tmp_path / "options.json")
             self.reloads = 0
             self.ptz: dict = {}
             self.trackers: dict = {}
@@ -809,8 +812,8 @@ def test_hidden_suggestions(tmp_path):
     assert listed == {"entity:b": True, "entity:c": False}
 
 
-def test_ring_recordings_start_fast_and_are_re_encoded(tmp_path):
-    """Ring: few key frames - re-encode (no frozen smearing), probe 1 s instead of 5 s."""
+def test_ring_recordings_are_re_encoded(tmp_path):
+    """Ring: few key frames - re-encode (no frozen smearing)."""
     from alcedo.media import Recorder
 
     def args(on_demand):
@@ -818,7 +821,8 @@ def test_ring_recordings_start_fast_and_are_re_encoded(tmp_path):
         return rec._args()
 
     ring, normal = args(True), args(False)
-    assert "libx264" in ring and "-analyzeduration" in ring and "+genpts" in ring
+    assert "libx264" in ring and "+genpts" in ring
+    assert "-analyzeduration" not in ring  # Ring needs the full probe (rare key frames)
     assert ring[ring.index("-c:v") + 1] == "libx264" and "-force_key_frames" in ring
     assert normal[normal.index("-c:v") + 1] == "copy" and "-analyzeduration" not in normal
     assert "+genpts+discardcorrupt" in normal

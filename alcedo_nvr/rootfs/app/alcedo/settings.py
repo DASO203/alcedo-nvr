@@ -253,6 +253,12 @@ class Settings:
         self._save(data)
         return data["llm"]
 
+    def clear_llm(self) -> None:
+        """The AI settings live in the app options now (Configuration tab)."""
+        data = self.load()
+        data["llm"] = {}
+        self._save(data)
+
     def update_camera(self, cam_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         data = self.load()
         current = data["cameras"].get(cam_id, {})

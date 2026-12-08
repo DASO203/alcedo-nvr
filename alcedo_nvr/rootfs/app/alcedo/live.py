@@ -23,7 +23,7 @@ import logging
 from aiohttp import WSMsgType, web
 
 from .masks import Mask, drawbox_filter
-from .media import FAST_START, FFMPEG, ffmpeg_reason, ffmpeg_redacted
+from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted
 
 _LOGGER = logging.getLogger(__name__)
 BOUNDARY = "alcedoframe"
@@ -79,7 +79,6 @@ class LiveStreams:
             "tcp",
             "-timeout",
             "20000000",  # Ring (ring-mqtt) needs seconds to start a stream
-            *FAST_START,
             "-fflags",
             "nobuffer",  # live: show frames as they come
             "-i",

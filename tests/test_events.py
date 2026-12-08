@@ -175,6 +175,7 @@ def test_on_demand_clip_although_the_stream_starts_late(tmp_path: Path, monkeypa
             "storage_path": str(tmp_path / "store"),
             "post_seconds": 2,
             "segment_seconds": 1,
+            "export_local": False,  # do not write into /media of the test machine
         }
         cfg = parse_options(opts)
         assert cfg.cameras[0].record == "on_demand"
