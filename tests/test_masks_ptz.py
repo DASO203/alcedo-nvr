@@ -436,7 +436,7 @@ def test_mpjpeg_parser_and_live_websocket(tmp_path):
     assert asyncio.run(parse()) == [jpeg1, jpeg2, None]
 
     class FakeLive(live_mod.LiveStreams):
-        async def frames(self, url, masks, width):
+        async def frames(self, url, masks, width, steady=False):
             self.seen = (url, width)
             for frame in (jpeg1, jpeg2):
                 yield frame
@@ -683,7 +683,9 @@ def test_live_reports_why_there_is_no_picture(monkeypatch):
         "401 Unauthorized\\n'); sys.exit(1)"
     )
     monkeypatch.setattr(
-        live_mod.LiveStreams, "args", lambda self, url, masks, width: [sys.executable, "-c", script]
+        live_mod.LiveStreams,
+        "args",
+        lambda self, url, masks, width, steady=False: [sys.executable, "-c", script],
     )
 
     async def first() -> object:
@@ -739,6 +741,9 @@ def test_ring_pictures_from_home_assistant(monkeypatch):
     class Ha:
         def __init__(self, ok):
             self.ok = ok
+
+        async def snapshot_every(self, cam, seconds):
+            self.tuned = seconds
 
         async def on_battery(self, cam):
             # Home Assistant: Akku has a battery sensor, Kabel none
@@ -836,3 +841,17 @@ def test_ffmpeg_reason_skips_lines_without_words():
     assert ffmpeg_reason(err, "x") == "method DESCRIBE failed: 401 Unauthorized"
     assert ffmpeg_reason(b"1\n", "no picture") == "no picture"
     assert ffmpeg_tail(b"a\nrtsp://u:pw@h/x failed\n1\n") == "a | rtsp://***@h/x failed | 1"
+
+
+def test_ring_live_and_recording_have_a_steady_size():
+    """Ring changes its resolution mid-stream: the output box and frame rate stay fixed."""
+    from alcedo.live import LiveStreams
+    from alcedo.media import Recorder, steady_filter
+
+    ring = LiveStreams().args("rtsp://h/x_live", (), 960, steady=True)
+    chain = ring[ring.index("-vf") + 1]
+    assert "pad=960:540" in chain and chain.startswith("fps=")
+    normal = LiveStreams().args("rtsp://h/x", (), 960)
+    assert "pad=" not in normal[normal.index("-vf") + 1]
+    rec = Recorder("tuer", "rtsp://h/x", Path("."), 10, lambda *_: None, on_demand=True)._args()
+    assert steady_filter(1280, 720) in rec[rec.index("-vf") + 1] and "cfr" in rec

@@ -23,7 +23,7 @@ import logging
 from aiohttp import WSMsgType, web
 
 from .masks import Mask, drawbox_filter
-from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted, ffmpeg_tail
+from .media import FFMPEG, ffmpeg_reason, ffmpeg_redacted, ffmpeg_tail, steady_filter
 
 _LOGGER = logging.getLogger(__name__)
 BOUNDARY = "alcedoframe"
@@ -65,9 +65,19 @@ class LiveStreams:
         self._slots = asyncio.Semaphore(MAX_STREAMS)
         self.running = 0
 
-    def args(self, url: str, masks: tuple[Mask, ...], width: int) -> list[str]:
+    def args(
+        self, url: str, masks: tuple[Mask, ...], width: int, steady: bool = False
+    ) -> list[str]:
+        # Ring: fixed box and frame rate - a resolution change cannot stop the picture
+        size = steady_filter(width, width * 9 // 16, FPS) if steady else ""
         chain = ",".join(
-            p for p in (f"fps={FPS}", drawbox_filter(masks), f"scale='min({width},iw)':-2") if p
+            p
+            for p in (
+                "" if steady else f"fps={FPS}",
+                drawbox_filter(masks),
+                size or f"scale='min({width},iw)':-2",
+            )
+            if p
         )
         return [
             FFMPEG,
@@ -79,8 +89,6 @@ class LiveStreams:
             "tcp",
             "-timeout",
             "20000000",  # Ring (ring-mqtt) needs seconds to start a stream
-            "-fflags",
-            "nobuffer",  # live: show frames as they come
             "-i",
             url,
             "-an",
@@ -96,7 +104,7 @@ class LiveStreams:
         ]
 
     async def frames(
-        self, url: str, masks: Callable[[], tuple[Mask, ...]], width: int
+        self, url: str, masks: Callable[[], tuple[Mask, ...]], width: int, steady: bool = False
     ) -> AsyncIterator[bytes | str]:
         """JPEG frames until the consumer stops (restarts ffmpeg when masks change).
 
@@ -106,7 +114,7 @@ class LiveStreams:
         failures = 0
         while failures < 5:
             current = masks()
-            args = self.args(url, current, width)
+            args = self.args(url, current, width, steady)
             _LOGGER.debug("Live stream: %s", ffmpeg_redacted(args))
             proc = await asyncio.create_subprocess_exec(
                 *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
@@ -154,6 +162,7 @@ class LiveStreams:
         url: str,
         masks: Callable[[], tuple[Mask, ...]],
         width: int = 1280,
+        steady: bool = False,
     ) -> web.StreamResponse:
         """MJPEG over HTTP (integration / direct access)."""
         self._slot()
@@ -166,7 +175,7 @@ class LiveStreams:
                 }
             )
             await response.prepare(request)
-            frames = self.frames(url, masks, width)
+            frames = self.frames(url, masks, width, steady)
             try:
                 async for frame in frames:
                     if isinstance(frame, str):
@@ -190,6 +199,7 @@ class LiveStreams:
         url: str,
         masks: Callable[[], tuple[Mask, ...]],
         width: int = 1280,
+        steady: bool = False,
     ) -> web.WebSocketResponse:
         """One binary WebSocket message per JPEG frame (web UI through ingress)."""
         self._slot()
@@ -204,7 +214,7 @@ class LiveStreams:
                         break
 
             reader = asyncio.create_task(_reader())
-            frames = self.frames(url, masks, width)
+            frames = self.frames(url, masks, width, steady)
             try:
                 async for frame in frames:
                     if ws.closed or reader.done():

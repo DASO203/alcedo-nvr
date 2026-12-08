@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.8 - 2026-12-08
+
+- **Ring: live view and recordings survive resolution changes**: Ring streams (ring-mqtt) start small and switch to a higher resolution while streaming, and send frames irregularly. Since the Ring recordings are re-encoded (0.9.4), such a change stopped the encoder - no video, a black live view. Ring live view and recordings now always come in a fixed size (1280x720, picture fitted in) at a constant 15 frames per second: smooth clips, and a size change cannot stop them. Tested in CI with a stream that changes its resolution every few seconds.
+- **Ring picture every 10 seconds without opening the stream**: for mains powered Ring cameras Alcedo sets ring-mqtt's snapshot mode to take a picture every 10 seconds (through Ring's cloud - the stream stays closed, so Ring's own motion detection keeps working). Battery cameras are left alone. Still pictures in the web UI refresh every 10 seconds (before 15).
+- When you open a Ring camera, the view switches to the live stream (it starts within a few seconds).
+
 ## 0.9.7 - 2026-12-08
 
 - **WebDAV upload**: besides SFTP, FTPS and FTP, alarms can now be uploaded by WebDAV - Nextcloud, Synology, QNAP, many web hosts. In *Settings → Storage & export* (and the Configuration tab) choose *WebDAV*; the server can be a host name or a full address such as `https://cloud.example.com/remote.php/dav/files/me`. The target folder is created by itself. New option *Check the server certificate* (FTPS and WebDAV) for a NAS with a self-signed certificate.

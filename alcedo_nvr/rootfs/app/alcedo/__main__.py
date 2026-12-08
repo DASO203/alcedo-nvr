@@ -215,7 +215,9 @@ class AlcedoApp:
         for the next event.
         """
         try:
-            return await self.ha_cameras.image(cam)
+            data = await self.ha_cameras.image(cam)
+            await self.ha_cameras.snapshot_every(cam, 10)  # a new picture every 10 s
+            return data
         except (LookupError, TimeoutError, aiohttp.ClientError) as err:
             # only a camera known to be mains powered may be woken for a picture
             if await self.ha_cameras.on_battery(cam) is not False:

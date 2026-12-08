@@ -91,6 +91,22 @@ def recording_ranges(
     return [(max(a, start), min(b, end)) for a, b in ranges]
 
 
+STEADY_FPS = 15  # Ring: constant frame rate - smooth clips and live view
+
+
+def steady_filter(width: int, height: int, fps: int = STEADY_FPS) -> str:
+    """Constant size and frame rate, whatever the camera sends.
+
+    Ring (ring-mqtt, originally WebRTC) changes the resolution while streaming
+    (it starts small and switches up) and sends frames irregularly. An encoder
+    stops at a size change - so the picture is always scaled into the same box.
+    """
+    return (
+        f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+
+
 def ffmpeg_reason(stderr: bytes | str, fallback: str) -> str:
     """Last meaningful ffmpeg error line, without "[rtsp @ 0x..]" and credentials.
 
@@ -242,8 +258,13 @@ class Recorder:
         if not self._filter and not self._on_demand:
             return ["-c:v", "copy"]
         seg = self._segment_seconds
+        chain = ",".join(
+            p for p in (self._filter, steady_filter(1280, 720) if self._on_demand else "") if p
+        )
         return [
-            *(["-vf", self._filter] if self._filter else []),
+            "-vf",
+            chain,
+            *(["-fps_mode", "cfr"] if self._on_demand else []),
             "-c:v",
             "libx264",
             "-preset",

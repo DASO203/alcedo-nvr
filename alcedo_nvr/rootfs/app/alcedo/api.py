@@ -237,14 +237,14 @@ class Api:
         """MJPEG live view (with the privacy masks that apply right now)."""
         cam, url, width = self._live_source(request)
         return await self.app.live.respond(
-            request, url, lambda: self.app.active_masks(cam.id), width
+            request, url, lambda: self.app.active_masks(cam.id), width, steady=cam.type == "ring"
         )
 
     async def camera_live_ws(self, request: web.Request) -> web.StreamResponse:
         """Live view as WebSocket (one JPEG per message) - works through HA ingress."""
         cam, url, width = self._live_source(request)
         return await self.app.live.websocket(
-            request, url, lambda: self.app.active_masks(cam.id), width
+            request, url, lambda: self.app.active_masks(cam.id), width, steady=cam.type == "ring"
         )
 
     async def ptz_info(self, request: web.Request) -> web.Response:

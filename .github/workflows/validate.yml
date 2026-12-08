@@ -63,8 +63,12 @@ jobs:
       - name: Build the app
         run: |
           docker build             --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.13-alpine3.21             -t alcedo-test alcedo_nvr
-      - name: Test cameras (RTSP server that publishes two test streams itself)
+      - name: Test cameras (RTSP server that publishes the test streams itself)
         run: |
+          # like Ring: the resolution changes while streaming (small, then large, ...)
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=15 -t 6 -c:v libx264             -preset ultrafast -g 30 -pix_fmt yuv420p -f mpegts small.ts
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=15 -t 12 -c:v libx264             -preset ultrafast -g 90 -pix_fmt yuv420p -output_ts_offset 6 -f mpegts large.ts
+          cat small.ts large.ts > switch.ts
           cat > mediamtx.yml <<'EOF'
           paths:
             # normal camera: moving picture, key frame every 2 s
@@ -75,13 +79,17 @@ jobs:
             tor:
               runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i smptebars=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
               runOnInitRestart: yes
+            # like Ring: the resolution changes while streaming
+            wechsel_live:
+              runOnInit: ffmpeg -nostdin -loglevel error -re -stream_loop -1 -i /switch.ts -c copy -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
+              runOnInitRestart: yes
             # like Ring: key frame only every 20 s
             klingel_live:
               runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 300 -keyint_min 300 -sc_threshold 0 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
               runOnInitRestart: yes
           EOF
           docker network create alcedo
-          docker run -d --name rtsp --network alcedo -p 8554:8554             -v "$PWD/mediamtx.yml:/mediamtx.yml" bluenviron/mediamtx:1.9.3-ffmpeg
+          docker run -d --name rtsp --network alcedo -p 8554:8554             -v "$PWD/mediamtx.yml:/mediamtx.yml" -v "$PWD/switch.ts:/switch.ts" bluenviron/mediamtx:1.9.3-ffmpeg
           for i in $(seq 1 30); do
             ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name               rtsp://127.0.0.1:8554/hof > /dev/null 2>&1 && break
             sleep 1
@@ -95,7 +103,8 @@ jobs:
             "cameras": [
               {"name": "Hof", "type": "generic", "rtsp_main": "rtsp://rtsp:8554/hof", "motion_sensitivity": 80},
               {"name": "Tor", "type": "generic", "rtsp_main": "rtsp://rtsp:8554/tor"},
-              {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://rtsp:8554/klingel_live"}
+              {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://rtsp:8554/klingel_live"},
+              {"name": "Wechsel", "type": "ring", "rtsp_main": "rtsp://rtsp:8554/wechsel_live"}
             ],
             "storage_path": "/media/alcedo", "retention_days": 1, "max_storage_percent": 98,
             "pre_seconds": 2, "post_seconds": 3, "segment_seconds": 2,

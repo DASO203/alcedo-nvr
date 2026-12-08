@@ -39,6 +39,8 @@ TEMPLATE = """
 {%- endif -%}
 {%- set ents = device_entities(ns.dev) if ns.dev else [] -%}
 {{ {'cameras': ents | select('match', 'camera\\\\.') | list,
+    'modes': ents | select('match', 'select\\\\..*snapshot_mode') | list,
+    'intervals': ents | select('match', 'number\\\\..*snapshot_interval') | list,
     'battery': ents | select('match', 'sensor\\\\..*battery') | list | count > 0,
     'known': ns.dev is not none} | tojson }}
 """
@@ -58,6 +60,8 @@ class HaCameras:
         self._session = session
         self._entities: dict[str, tuple[float, str | None]] = {}
         self._battery: dict[str, bool | None] = {}  # None: device unknown
+        self._controls: dict[str, tuple[list[str], list[str]]] = {}  # ring-mqtt snapshot settings
+        self._tuned: set[str] = set()
 
     def _headers(self) -> dict[str, str]:
         token = supervisor_token()
@@ -84,6 +88,7 @@ class HaCameras:
                 found = {"cameras": found}
             entity = pick_snapshot_entity(found.get("cameras") or [])
             self._battery[cam.id] = bool(found.get("battery")) if found.get("known") else None
+            self._controls[cam.id] = (found.get("modes") or [], found.get("intervals") or [])
         except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, AttributeError):
             entity = None
         if entity != (found[1] if found else None):
@@ -95,6 +100,59 @@ class HaCameras:
         """Does the camera's Home Assistant device have a battery sensor? (None: unknown)"""
         await self.entity(cam)
         return self._battery.get(cam.id)
+
+    async def snapshot_every(self, cam: CameraConfig, seconds: int = 10) -> None:
+        """Let ring-mqtt take a snapshot every *seconds* (once per start, mains power only).
+
+        ring-mqtt takes these through Ring's cloud - the camera's stream stays
+        closed, so Ring's own motion detection keeps working. Battery cameras
+        are left alone (it would drain them).
+        """
+        if cam.id in self._tuned or await self.on_battery(cam) is not False:
+            return
+        self._tuned.add(cam.id)
+        modes, intervals = self._controls.get(cam.id, ([], []))
+        try:
+            for entity in modes:
+                state = await self._state(entity)
+                options = state.get("attributes", {}).get("options") or []
+                wanted = next((o for o in ("All", "Interval") if o in options), None)
+                if wanted and state.get("state") not in ("All", "Interval"):
+                    await self._service(
+                        "select", "select_option", {"entity_id": entity, "option": wanted}
+                    )
+                    _LOGGER.info("Camera %s: ring-mqtt snapshot mode set to %s", cam.name, wanted)
+            for entity in intervals:
+                state = await self._state(entity)
+                low = float(state.get("attributes", {}).get("min") or seconds)
+                value = max(seconds, int(low))
+                if str(state.get("state")) not in (str(value), f"{value}.0"):
+                    await self._service(
+                        "number", "set_value", {"entity_id": entity, "value": value}
+                    )
+                    _LOGGER.info("Camera %s: ring-mqtt snapshot every %d s", cam.name, value)
+        except (TimeoutError, aiohttp.ClientError, ValueError, LookupError) as err:
+            _LOGGER.warning("Camera %s: ring-mqtt snapshot interval not set: %s", cam.name, err)
+
+    async def _state(self, entity: str) -> dict:
+        async with self._session.get(
+            f"{CORE}/states/{entity}",
+            headers=self._headers(),
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp:
+            if resp.status != 200:
+                raise LookupError(f"{entity}: status {resp.status}")
+            return await resp.json()
+
+    async def _service(self, domain: str, service: str, data: dict) -> None:
+        async with self._session.post(
+            f"{CORE}/services/{domain}/{service}",
+            json=data,
+            headers=self._headers(),
+            timeout=aiohttp.ClientTimeout(total=10),
+        ) as resp:
+            if resp.status >= 400:
+                raise LookupError(f"{domain}.{service}: status {resp.status}")
 
     async def image(self, cam: CameraConfig) -> bytes:
         """Current snapshot of the camera in Home Assistant (LookupError if there is none)."""

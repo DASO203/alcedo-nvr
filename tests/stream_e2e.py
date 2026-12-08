@@ -4,6 +4,7 @@ A RTSP server (mediamtx) carries two test cameras published by ffmpeg:
 
 * ``hof``     - a normal camera (moving test picture, key frame every 2 s)
 * ``tor``     - a still picture (no motion): alarms only from outside
+* ``wechsel`` - like Ring: changes its resolution while streaming
 * ``klingel`` - like Ring: key frame only every 20 s, recorded on demand
 
 The app runs in its Docker image with these cameras. This script checks what
@@ -132,10 +133,10 @@ async def main() -> int:
 
         async def two_cameras():
             info = await (await get(session, "/info")).json()
-            return len(info["cameras"]) == 3 and info
+            return len(info["cameras"]) == 4 and info
 
         info = await until(two_cameras, 60)
-        check(bool(info), "app runs with 3 cameras")
+        check(bool(info), "app runs with 4 cameras")
         recording = await until(lambda: _recording(session, "hof"), 60)
         check(bool(recording), "hof: continuous ring buffer is recording")
 
@@ -173,6 +174,28 @@ async def main() -> int:
         check(bool(ev), "klingel: on-demand event finished")
         if ev:
             await clip_check(session, ev, "klingel on-demand recording", 10, 2)
+
+        # Ring-like camera that changes its resolution while streaming
+        t0 = time.time()
+        await session.post(f"{API}/hook/wechsel", params={"label": "motion"}, headers=H)
+        frames = []
+        live = "/cameras/wechsel/live.mjpeg"
+        r = await get(session, live, timeout=aiohttp.ClientTimeout(total=60))
+        buf, end = b"", time.monotonic() + 25  # watch the live view across a resolution change
+        async for chunk in r.content.iter_chunked(65536):
+            buf += chunk
+            while (s0 := buf.find(b"\xff\xd8")) >= 0 and (e0 := buf.find(b"\xff\xd9", s0 + 2)) > 0:
+                frames.append(buf[s0 : e0 + 2])
+                buf = buf[e0 + 2 :]
+            if time.monotonic() > end:
+                break
+        r.close()
+        n = len(frames)
+        check(n >= 100, f"wechsel: live view keeps running over size changes ({n} frames)")
+        ev = await finished_event(session, "wechsel", t0 - 1, "webhook", 180)
+        check(bool(ev), "wechsel: on-demand event finished")
+        if ev:
+            await clip_check(session, ev, "wechsel recording across size changes", 20, 1)
 
         exported = sorted(p.name for p in EXPORT.glob("*") if p.is_file())
         check(
