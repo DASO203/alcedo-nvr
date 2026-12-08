@@ -47,6 +47,65 @@ jobs:
           docker run --rm --entrypoint ffmpeg alcedo-test -hide_banner -version | head -1
           docker inspect --format '{{json .Config.Healthcheck}}' alcedo-test
 
+  streams:
+    name: Real video streams end-to-end (pictures, live, motion, clips, Ring on demand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install aiohttp
+      - name: Build the app
+        run: |
+          docker build             --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base-python:3.13-alpine3.21             -t alcedo-test alcedo_nvr
+      - name: Test cameras (RTSP server + two streams)
+        run: |
+          docker network create alcedo
+          docker run -d --name rtsp --network alcedo -p 8554:8554 bluenviron/mediamtx:1.9.3
+          sleep 3
+          # normal camera: moving picture, key frame every 2 s
+          nohup ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15             -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p             -f rtsp rtsp://127.0.0.1:8554/hof > hof.log 2>&1 &
+          # like Ring: key frame only every 20 s
+          nohup ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15             -c:v libx264 -preset ultrafast -tune zerolatency -g 300 -keyint_min 300 -sc_threshold 0             -pix_fmt yuv420p -f rtsp rtsp://127.0.0.1:8554/klingel_live > klingel.log 2>&1 &
+          sleep 3
+          ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height rtsp://127.0.0.1:8554/hof
+      - name: Start the app with the test cameras
+        run: |
+          mkdir -p e2e/data e2e/media
+          cat > e2e/data/options.json <<'EOF'
+          {
+            "cameras": [
+              {"name": "Hof", "type": "generic", "rtsp_main": "rtsp://rtsp:8554/hof", "motion_sensitivity": 80},
+              {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://rtsp:8554/klingel_live"}
+            ],
+            "storage_path": "/media/alcedo", "retention_days": 1, "max_storage_percent": 98,
+            "pre_seconds": 2, "post_seconds": 3, "segment_seconds": 2,
+            "llm_enabled": false, "llm_provider": "ollama", "llm_url": "http://127.0.0.1:9",
+            "llm_model": "x", "llm_language": "en", "llm_prompt": "x", "llm_frames": 1,
+            "llm_min_confidence": 0.6, "llm_timeout": 60,
+            "export_only_confirmed": false, "export_local": true,
+            "export_local_path": "/media/alcedo/export", "export_remote": false,
+            "remote_protocol": "sftp", "remote_host": "", "remote_port": 22,
+            "remote_username": "", "remote_password": "", "remote_path": "/alcedo",
+            "remote_host_key": "", "log_level": "info"
+          }
+          EOF
+          docker run -d --name alcedo --network alcedo -p 8765:8765             -v "$PWD/e2e/data:/data" -v "$PWD/e2e/media:/media" alcedo-test
+          for i in $(seq 1 30); do docker exec alcedo test -f /data/api_key && break; sleep 1; done
+      - name: Check pictures, live view, motion, clips and Ring recordings
+        run: |
+          KEY=$(docker exec alcedo cat /data/api_key)
+          sudo chmod -R a+rX e2e/media || true
+          python tests/stream_e2e.py "$KEY" e2e/media/alcedo/export
+      - name: App log
+        if: always()
+        run: docker logs alcedo 2>&1 | tail -80
+
   ai:
     name: Alcedo AI build + end-to-end review (${{ matrix.model }})
     runs-on: ubuntu-latest
