@@ -855,3 +855,77 @@ def test_ring_live_and_recording_have_a_steady_size():
     assert "pad=" not in normal[normal.index("-vf") + 1]
     rec = Recorder("tuer", "rtsp://h/x", Path("."), 10, lambda *_: None, on_demand=True)._args()
     assert steady_filter(1280, 720) in rec[rec.index("-vf") + 1] and "cfr" in rec
+
+
+def test_offers_without_login_are_handed_over_by_home_assistant(tmp_path, monkeypatch):
+    """Offers carry no login: picking one asks the integration to add the camera."""
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    import alcedo.api as api_module
+    from alcedo.api import Api
+    from alcedo.managed import ManagedCameras
+    from alcedo.offers import Offers
+
+    class App:
+        api_key = "k"
+
+        def __init__(self) -> None:
+            self.offers = Offers()
+            self.settings = Settings(tmp_path / "settings.json")
+            self.managed = ManagedCameras(tmp_path / "cameras.json")
+            self.cfg = parse_options({"cameras": []})
+            self.cameras = {}
+            self.session = None
+            self.reloads = 0
+
+        def request_reload(self, delay: float = 1.0) -> None:
+            self.reloads += 1
+
+    async def https(_session, host, user, password):
+        return host == "10.0.0.9" and password == "pw"
+
+    monkeypatch.setattr(api_module, "reolink_https", https)
+    offers = [
+        {"key": "reolink:e1:0", "name": "Einfahrt", "origin": "reolink", "type": "reolink",
+         "address": "10.0.0.9"},
+        {"key": "x", "name": "Bad", "type": "toaster"},  # unknown type: skipped
+    ]  # fmt: skip
+
+    async def run() -> None:
+        app = App()
+        api = Api(app)
+        sent = []
+        api.publish = sent.append
+        web_app = web.Application(middlewares=[api._token_middleware])
+        api._routes(web_app, "/api")
+        client = TestClient(TestServer(web_app))
+        await client.start_server()
+        h = {"Authorization": "Bearer k"}
+        try:
+            r = await client.post("/api/cameras/offers", json={"cameras": offers}, headers=h)
+            assert (await r.json()) == {"stored": 1}
+            body = {"keys": ["reolink:e1:0"], "settings": {"capture": "images"}}
+            r = await client.post("/api/cameras/offers/add", json=body, headers=h)
+            assert r.status == 409  # Home Assistant not connected
+            api._sockets.add(object())
+            r = await client.post("/api/cameras/offers/add", json=body, headers=h)
+            assert (await r.json())["requested"] == ["Einfahrt"] and app.managed.load() == []
+            assert sent == [
+                {"type": "offer_add", "keys": ["reolink:e1:0"], "settings": {"capture": "images"}}
+            ]
+            # the integration adds it with the login from the stream - https is checked
+            cam = {"name": "Einfahrt", "type": "reolink", "host": "10.0.0.9", "username": "a",
+                   "password": "pw", "ha_entity": "reolink:e1:0"}  # fmt: skip
+            r = await client.post("/api/cameras", json={"cameras": [cam]}, headers=h)
+            assert (await r.json())["added"] == ["Einfahrt"]
+            assert app.managed.load()[0]["use_https"] is True
+            cam2 = {**cam, "name": "Hof", "host": "10.0.0.8", "ha_entity": "reolink:e2:0"}
+            await client.post("/api/cameras", json={"cameras": [cam2]}, headers=h)
+            assert app.managed.load()[1]["use_https"] is False
+        finally:
+            await client.close()
+
+    asyncio.run(run())

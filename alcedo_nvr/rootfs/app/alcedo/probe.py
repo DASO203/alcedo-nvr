@@ -324,6 +324,18 @@ class Prober:
         return {"ok": False, "reason": reason}
 
 
+async def reolink_https(
+    session: aiohttp.ClientSession, host: str, username: str, password: str
+) -> bool | None:
+    """True: the Reolink web API answers on HTTPS, False: HTTP only, None: unknown."""
+    try:
+        target = parse_target(host, username, password)
+    except ProbeError:
+        return None
+    info = await Prober(session)._reolink(target)
+    return None if info is None else bool(info["use_https"])
+
+
 async def probe_camera(
     session: aiohttp.ClientSession, address: str, username: str = "", password: str = ""
 ) -> dict[str, Any]:

@@ -21,7 +21,7 @@ from .export import Exporter
 from .llm import LlmReviewer
 from .media import check_stream, scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
-from .probe import ProbeError, probe_camera
+from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
 from .sources import instar_label
 
@@ -690,6 +690,7 @@ class Api:
             if not isinstance(raws, list) or not raws:
                 raise ValueError("cameras: list required")
             taken = {c.name for c in self.app.cfg.cameras if c.source == "config"}
+            raws = await self._reolink_schemes(raws)
             added = await asyncio.to_thread(self.app.managed.add, raws, taken)
         except ValueError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
@@ -698,6 +699,33 @@ class Api:
             _LOGGER.info("Cameras added from Home Assistant: %s", ", ".join(names))
             self.app.request_reload()
         return web.json_response({"added": names, "restarting": bool(added)})
+
+    async def _reolink_schemes(self, raws: list[Any]) -> list[Any]:
+        """Reolink without "use_https" (Home Assistant hands over the stream only): ask it."""
+
+        async def one(raw: Any) -> Any:
+            if not (
+                isinstance(raw, dict)
+                and raw.get("type") == "reolink"
+                and "use_https" not in raw
+                and raw.get("host")
+            ):
+                return raw
+            try:
+                https = await asyncio.wait_for(
+                    reolink_https(
+                        self.app.session,
+                        str(raw["host"]),
+                        str(raw.get("username") or ""),
+                        str(raw.get("password") or ""),
+                    ),
+                    20,
+                )
+            except TimeoutError:
+                https = None
+            return raw if https is None else {**raw, "use_https": https}
+
+        return list(await asyncio.gather(*(one(r) for r in raws)))
 
     async def cameras_probe(self, request: web.Request) -> web.Response:
         """Body: {address, username, password} -> what camera this is (setup guide).
@@ -769,8 +797,27 @@ class Api:
             raise web.HTTPBadRequest(text="keys: list required")
         settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
         allowed = ("capture", "record", "detect", "objects", "motion_sensitivity")
+        ready, from_ha = self.app.offers.take([str(k) for k in keys])
+        requested = []
+        if from_ha:
+            if not self._sockets:
+                raise web.HTTPConflict(
+                    text="Home Assistant is not connected - open Alcedo once in Home Assistant"
+                )
+            # the integration reads the camera's stream (with login) only now and adds it
+            self.publish(
+                {
+                    "type": "offer_add",
+                    "keys": [o["key"] for o in from_ha],
+                    "settings": {
+                        k: v for k, v in settings.items() if k in allowed and v is not None
+                    },
+                }
+            )
+            requested = [o["name"] for o in from_ha]
+            _LOGGER.info("Asked Home Assistant to hand over: %s", ", ".join(requested))
         cams = []
-        for cam in self.app.offers.take([str(k) for k in keys]):
+        for cam in ready:
             # Ring keeps on-demand recording and alarms from Home Assistant (battery)
             keep = ("record", "detect") if cam.get("type") == "ring" else ()
             cams.append(
@@ -783,18 +830,22 @@ class Api:
                     },
                 }
             )
-        if not cams:
+        if not cams and not requested:
             raise web.HTTPNotFound(text="these cameras are no longer offered - search again")
-        try:
-            taken = {c.name for c in self.app.cfg.cameras if c.source == "config"}
-            added = await asyncio.to_thread(self.app.managed.add, cams, taken)
-        except ValueError as err:
-            raise web.HTTPBadRequest(text=str(err)) from err
+        added: list[dict[str, Any]] = []
+        if cams:
+            try:
+                taken = {c.name for c in self.app.cfg.cameras if c.source == "config"}
+                added = await asyncio.to_thread(self.app.managed.add, cams, taken)
+            except ValueError as err:
+                raise web.HTTPBadRequest(text=str(err)) from err
         names = [c["name"] for c in added]
         if added:
             _LOGGER.info("Cameras taken over from Home Assistant: %s", ", ".join(names))
             self.app.request_reload()
-        return web.json_response({"added": names, "restarting": bool(added)})
+        return web.json_response(
+            {"added": names, "requested": requested, "restarting": bool(added or requested)}
+        )
 
     async def camera_update(self, request: web.Request) -> web.Response:
         """Body: any of record, capture, detect, objects, motion_sensitivity."""

@@ -1415,7 +1415,8 @@ function cameraWizard() {
           });
           res = await api("ui/cameras", { method: "POST", body: { cameras: cams } });
         }
-        w.added = res.added || []; w.step = 5; render(); setTimeout(refresh, 2500);
+        w.added = [...(res.added || []), ...(res.requested || [])]; w.step = 5; render(); setTimeout(refresh, 2500);
+        if (res.requested?.length) setTimeout(refresh, 8000);
       } catch (err) { btn.disabled = false; toast("Adding failed: " + err.message); }
     };
   }
@@ -1423,7 +1424,8 @@ function cameraWizard() {
     title.textContent = "Done"; $$(".steps i", sheet).forEach(el => el.classList.add("on"));
     const names = w.added.join(", ") || w.name;
     body.innerHTML = `<div class="scan"><div class="ring"><img src="logo.png" alt=""></div><b>Alcedo now records ${esc(names)}</b>
-      <div class="muted">The cameras start within a few seconds. Their entities appear in Home Assistant automatically.</div></div>`;
+      <div class="muted">The cameras start within a few seconds. Their entities appear in Home Assistant automatically.
+      If a camera needs its login, Home Assistant asks for it under Settings → Devices &amp; services.</div></div>`;
     foot.innerHTML = `<button class="btn" id="again">Add another camera</button><span class="spacer"></span><button class="btn primary" data-close>Done</button>`;
     $("#again", foot).onclick = () => { sheet.close(); cameraWizard(); };
   }

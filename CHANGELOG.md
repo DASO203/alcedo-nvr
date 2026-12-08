@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.9 - 2026-12-08
+
+- **Cameras from Home Assistant without handing over logins in advance**: the Alcedo NVR integration (0.9.3) now offers Home Assistant cameras with name, kind and address only. When you pick one in *Add camera*, the integration hands it over with its login just then - if a camera's stream has no login, Home Assistant asks for it (Settings → Devices & services). Needs integration 0.9.3; older integrations keep working as before.
+- Reolink cameras taken over from Home Assistant: the app finds out by itself whether the camera's web API speaks HTTPS or HTTP.
+
 ## 0.9.8 - 2026-12-08
 
 - **Ring: live view and recordings survive resolution changes**: Ring streams (ring-mqtt) start small and switch to a higher resolution while streaming, and send frames irregularly. Since the Ring recordings are re-encoded (0.9.4), such a change stopped the encoder - no video, a black live view. Ring live view and recordings now always come in a fixed size (1280x720, picture fitted in) at a constant 15 frames per second: smooth clips, and a size change cannot stop them. Tested in CI with a stream that changes its resolution every few seconds.

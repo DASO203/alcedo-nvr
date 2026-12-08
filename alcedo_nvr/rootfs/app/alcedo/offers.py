@@ -2,9 +2,11 @@
 
 The Alcedo NVR integration finds them (Reolink integration, Generic camera,
 ring-mqtt, ...) and reports them here, so the web UI can show them right in
-the "add camera" guide. The list is kept in memory only (it contains camera
-logins) and survives camera restarts, not app restarts - the integration
-sends it again when asked.
+the "add camera" guide. An offer carries name, kind and address only: when
+the user picks one, the app asks the integration to hand the camera over with
+its login. (Integrations before 0.9.3 still send the full camera - it is used
+directly.) The list is kept in memory and survives camera restarts, not app
+restarts - the integration sends it again when asked.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from .managed import validate_camera
+from .managed import TYPES, validate_camera
 
 MAX_OFFERS = 64
 SCAN_REQUEST_INTERVAL = 20  # seconds between scan requests sent to the integration
@@ -33,18 +35,24 @@ class Offers:
             if not isinstance(entry, dict):
                 continue
             key = str(entry.get("key") or "")[:255]
-            try:
-                camera = validate_camera({**(entry.get("camera") or {}), "ha_entity": key})
-            except ValueError:
-                continue
             if not key:
+                continue
+            camera: dict[str, Any] | None = None
+            if entry.get("camera"):  # integration before 0.9.3: full camera with login
+                try:
+                    camera = validate_camera({**entry["camera"], "ha_entity": key})
+                except ValueError:
+                    continue
+            name = (camera or {}).get("name") or str(entry.get("name") or "").strip()[:64]
+            cam_type = (camera or {}).get("type") or str(entry.get("type") or "generic")
+            if not name or cam_type not in TYPES:
                 continue
             items[key] = {
                 "key": key,
-                "name": camera["name"],
+                "name": name,
                 "origin": str(entry.get("origin") or "")[:40],
                 "address": str(entry.get("address") or "")[:300],
-                "type": camera["type"],
+                "type": cam_type,
                 "camera": camera,
             }
         self._items = items
@@ -59,14 +67,22 @@ class Offers:
             for key, item in self._items.items()
         ]
 
-    def take(self, keys: list[str]) -> list[dict[str, Any]]:
-        """Camera payloads for the given keys (they are removed from the list)."""
-        out = []
+    def take(self, keys: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """For the given keys: (camera payloads to add now, offers Home Assistant must hand over).
+
+        Offers with a payload are removed from the list; the others stay until
+        the integration added them (its next scan drops them).
+        """
+        ready, from_ha = [], []
         for key in keys:
-            item = self._items.pop(str(key), None)
-            if item is not None:
-                out.append(dict(item["camera"]))
-        return out
+            item = self._items.get(str(key))
+            if item is None:
+                continue
+            if item["camera"] is not None:
+                ready.append(dict(self._items.pop(str(key))["camera"]))
+            else:
+                from_ha.append({k: v for k, v in item.items() if k != "camera"})
+        return ready, from_ha
 
     def should_request_scan(self) -> bool:
         now = time.time()
