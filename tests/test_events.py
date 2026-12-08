@@ -205,3 +205,15 @@ def test_on_demand_clip_although_the_stream_starts_late(tmp_path: Path, monkeypa
 
     asyncio.run(run())
     assert started.get("stopped") and clips == [["a.mp4", "b.mp4"]]
+
+
+def test_on_demand_counts_from_the_first_picture(tmp_path: Path, monkeypatch):
+    """Ring needs ~15 s until the first picture: 30 s of video count from there."""
+    from alcedo.media import Segment
+
+    found = [Segment(95.0, tmp_path / "old.mp4"), Segment(115.0, tmp_path / "a.mp4")]
+    monkeypatch.setattr(events_mod, "list_segments", lambda _folder: found)
+    manager = events_mod.EventManager.__new__(events_mod.EventManager)
+    manager.storage = tmp_path
+    assert manager._first_video("klingel", 100.0) == 115.0
+    assert manager._first_video("klingel", 120.0) is None

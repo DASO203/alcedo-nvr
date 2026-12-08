@@ -23,9 +23,11 @@ from .media import Recorder, build_clip, list_segments, scale_jpeg, select_segme
 _LOGGER = logging.getLogger(__name__)
 
 MAX_EVENT_SECONDS = 300
-# on demand (Ring): the stream only starts with the event and needs 5-15 s, so such
-# events last at least this long - else the clip is empty
+# on demand (Ring): the stream only starts with the event and needs 5-15 s until the
+# first picture. Such events record at least this long FROM THE FIRST PICTURE on ...
 ON_DEMAND_MIN_SECONDS = 30
+# ... and wait this long for the stream to start at all
+ON_DEMAND_START_LIMIT = 60
 SERIES_MAX = 10  # pictures per alarm (capture images / both)
 SERIES_INTERVAL = 1.0
 SnapshotFn = Callable[[CameraConfig], Awaitable[bytes]]
@@ -232,6 +234,17 @@ class EventManager:
     def active(self, camera_id: str) -> Event | None:
         return self._active.get(camera_id)
 
+    def _first_video(self, camera_id: str, since: float) -> float | None:
+        """When the on-demand recorder wrote its first segment for this event (blocking).
+
+        ffmpeg opens a segment only with the first picture, so this is the moment
+        the stream really delivers video.
+        """
+        for segment in list_segments(self.segments_dir(camera_id)):
+            if segment.start >= since - 1:
+                return segment.start
+        return None
+
     def segments_dir(self, camera_id: str) -> Path:
         return self.storage / "segments" / camera_id
 
@@ -355,13 +368,19 @@ class EventManager:
         """Wait for the event to end, build the clip and export."""
         post = self._cfg.post_seconds
         on_demand_cam = cam.record == "on_demand"
+        video_since: float | None = None
         while True:
             await asyncio.sleep(1)
             now = time.time()
             if now - event.start >= MAX_EVENT_SECONDS:
                 break
-            if on_demand_cam and now - event.start < ON_DEMAND_MIN_SECONDS:
-                continue  # the stream is still starting
+            if on_demand_cam:
+                if video_since is None:
+                    video_since = await asyncio.to_thread(self._first_video, cam.id, event.start)
+                if video_since is None and now - event.start < ON_DEMAND_START_LIMIT:
+                    continue  # the stream is still starting
+                if video_since is not None and now - video_since < ON_DEMAND_MIN_SECONDS:
+                    continue  # at least 30 s of video
             if now - event.last_seen >= post:
                 break
         event.end = event.last_seen

@@ -4,6 +4,8 @@
 
 - **Cameras from Home Assistant without handing over logins in advance**: the Alcedo NVR integration (0.9.3) now offers Home Assistant cameras with name, kind and address only. When you pick one in *Add camera*, the integration hands it over with its login just then - if a camera's stream has no login, Home Assistant asks for it (Settings → Devices & services). Needs integration 0.9.3; older integrations keep working as before.
 - Reolink cameras taken over from Home Assistant: the app finds out by itself whether the camera's web API speaks HTTPS or HTTP.
+- **Ring clips: 30 seconds of video from the first picture on**: a Ring stream (ring-mqtt) needs about 15 seconds until its first picture - so far these seconds counted towards the 30 seconds of an alarm, and a clip had only ~15 s of video. Alcedo now keeps recording until the stream delivered at least 30 seconds of pictures (it waits up to 60 s for the stream to start).
+- "Check stream" and single pictures no longer print ffmpeg's harmless *image sequence pattern* warning.
 
 ## 0.9.8 - 2026-12-08
 

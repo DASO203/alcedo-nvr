@@ -130,7 +130,8 @@ async def check_stream(url: str, timeout: float = 45) -> dict:
     args = [
         FFMPEG, "-hide_banner", "-loglevel", "info", "-nostdin",
         "-rtsp_transport", "tcp", "-timeout", "20000000",
-        "-i", url, "-an", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+        "-i", url, "-an", "-frames:v", "1", "-update", "1",
+        "-f", "image2", "-c:v", "mjpeg", "pipe:1",
     ]  # fmt: skip
     started = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
@@ -330,6 +331,8 @@ async def grab_frame(url: str, timeout: float = 40) -> bytes:
         "1",
         "-q:v",
         "4",
+        "-update",
+        "1",  # one picture, not a numbered sequence
         "-f",
         "image2",
         "-c:v",
@@ -366,6 +369,8 @@ async def scale_jpeg(data: bytes, width: int = 768) -> bytes:
         f"scale='min({width},iw)':-2",
         "-q:v",
         "5",
+        "-update",
+        "1",  # one picture, not a numbered sequence
         "-f",
         "image2",
         "-c:v",
