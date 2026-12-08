@@ -113,7 +113,7 @@ async def finished_event(session, cam: str, since: float, trigger: str | None = 
     return await until(find, timeout, 2)
 
 
-async def clip_check(session, ev: dict, name: str, min_seconds: float) -> None:
+async def clip_check(session, ev: dict, name: str, min_seconds: float, min_images: int) -> None:
     if not check(bool(ev.get("clip_path")), f"{name}: the event has a clip"):
         return
     r = await get(session, f"/events/{ev['id']}/clip.mp4")
@@ -124,7 +124,7 @@ async def clip_check(session, ev: dict, name: str, min_seconds: float) -> None:
         f"{name}: clip {info['duration']:.1f} s, {info['frames']} decodable frames, {info['size']}",
     )
     images = len(ev.get("images") or [])
-    check(images >= 2, f"{name}: picture series ({images})")
+    check(images >= min_images, f"{name}: picture series ({images})")
 
 
 async def main() -> int:
@@ -161,7 +161,7 @@ async def main() -> int:
         ev = await finished_event(session, "tor", t0 - 1, "webhook", 120)
         check(bool(ev), "tor: alarm by hook finished")
         if ev:
-            await clip_check(session, ev, "tor alarm", 3)
+            await clip_check(session, ev, "tor alarm", 3, 1)  # 3 s post time: one picture
 
         # Ring-like camera: stream only during the event, key frames every 20 s
         t0 = time.time()
@@ -172,7 +172,7 @@ async def main() -> int:
         ev = await finished_event(session, "klingel", t0 - 1, "webhook", 180)
         check(bool(ev), "klingel: on-demand event finished")
         if ev:
-            await clip_check(session, ev, "klingel on-demand recording", 10)
+            await clip_check(session, ev, "klingel on-demand recording", 10, 2)
 
         exported = sorted(p.name for p in EXPORT.glob("*") if p.is_file())
         check(
