@@ -3,6 +3,7 @@
 A RTSP server (mediamtx) carries two test cameras published by ffmpeg:
 
 * ``hof``     - a normal camera (moving test picture, key frame every 2 s)
+* ``tor``     - a still picture (no motion): alarms only from outside
 * ``klingel`` - like Ring: key frame only every 20 s, recorded on demand
 
 The app runs in its Docker image with these cameras. This script checks what
@@ -131,10 +132,10 @@ async def main() -> int:
 
         async def two_cameras():
             info = await (await get(session, "/info")).json()
-            return len(info["cameras"]) == 2 and info
+            return len(info["cameras"]) == 3 and info
 
         info = await until(two_cameras, 60)
-        check(bool(info), "app runs with 2 cameras")
+        check(bool(info), "app runs with 3 cameras")
         recording = await until(lambda: _recording(session, "hof"), 60)
         check(bool(recording), "hof: continuous ring buffer is recording")
 
@@ -143,20 +144,24 @@ async def main() -> int:
         frame = await live_frame(session, "hof")
         check(bool(frame), f"hof: live view delivers frames ({len(frame or b'')} bytes)")
 
-        # Alcedo's own motion detection on the moving test picture
-        started = time.time() - 120
-        ev = await finished_event(session, "hof", started, "motion", 150)
-        check(bool(ev), "hof: own motion detection raised an event by itself")
-        if ev:
-            await clip_check(session, ev, "hof motion event", 2)
+        # Alcedo's own motion detection on the moving test picture (it keeps moving,
+        # so the event keeps running - it only has to start by itself)
+        async def motion_event():
+            events = await (await get(session, "/events?camera=hof&limit=20")).json()
+            return next((e for e in events if e.get("trigger") == "motion"), None)
 
-        # alarm from outside (camera hook / Home Assistant sensor)
+        ev = await until(motion_event, 120, 2)
+        check(bool(ev), "hof: own motion detection raised an event by itself")
+
+        # alarm from outside (camera hook / Home Assistant sensor) on a still picture
+        pic = await until(lambda: snapshot(session, "tor"), 60, 2)
+        check(bool(pic), f"tor: still picture ({len(pic or b'')} bytes)")
         t0 = time.time()
-        await session.post(f"{API}/hook/hof", params={"label": "person"}, headers=H)
-        ev = await finished_event(session, "hof", t0 - 1, "webhook", 120)
-        check(bool(ev), "hof: alarm by hook finished")
+        await session.post(f"{API}/hook/tor", params={"label": "person"}, headers=H)
+        ev = await finished_event(session, "tor", t0 - 1, "webhook", 120)
+        check(bool(ev), "tor: alarm by hook finished")
         if ev:
-            await clip_check(session, ev, "hof hook event", 3)
+            await clip_check(session, ev, "tor alarm", 3)
 
         # Ring-like camera: stream only during the event, key frames every 20 s
         t0 = time.time()

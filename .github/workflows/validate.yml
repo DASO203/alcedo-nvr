@@ -71,6 +71,10 @@ jobs:
             hof:
               runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
               runOnInitRestart: yes
+            # still picture: no motion - alarms only from outside (hook)
+            tor:
+              runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i smptebars=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 30 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
+              runOnInitRestart: yes
             # like Ring: key frame only every 20 s
             klingel_live:
               runOnInit: ffmpeg -nostdin -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -g 300 -keyint_min 300 -sc_threshold 0 -pix_fmt yuv420p -f rtsp rtsp://localhost:$RTSP_PORT/$MTX_PATH
@@ -90,6 +94,7 @@ jobs:
           {
             "cameras": [
               {"name": "Hof", "type": "generic", "rtsp_main": "rtsp://rtsp:8554/hof", "motion_sensitivity": 80},
+              {"name": "Tor", "type": "generic", "rtsp_main": "rtsp://rtsp:8554/tor"},
               {"name": "Klingel", "type": "ring", "rtsp_main": "rtsp://rtsp:8554/klingel_live"}
             ],
             "storage_path": "/media/alcedo", "retention_days": 1, "max_storage_percent": 98,
