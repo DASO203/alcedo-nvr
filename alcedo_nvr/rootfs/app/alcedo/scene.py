@@ -34,6 +34,7 @@ from .media import FFMPEG, ffmpeg_redacted
 
 _LOGGER = logging.getLogger(__name__)
 
+SCENES = Path("/data/scenes")
 WIDTH, HEIGHT = 64, 36
 FRAME_BYTES = WIDTH * HEIGHT
 MATCH = 0.6  # this similar: the camera looks at the zone's scene
@@ -51,6 +52,10 @@ def take_scene(cam_id: str, zone_ids: list[str], delay: float = 0.0) -> None:
     """Take the scene of these zones as soon as the camera stands still."""
     when = time.monotonic() + delay
     PENDING.setdefault(cam_id, {}).update(dict.fromkeys(zone_ids, when))
+
+
+def has_scene(cam_id: str, zone_id: str, folder: Path = SCENES) -> bool:
+    return (folder / f"{cam_id}-{zone_id}.npy").exists()
 
 
 def keep_area(masks: tuple[Mask, ...]) -> np.ndarray:

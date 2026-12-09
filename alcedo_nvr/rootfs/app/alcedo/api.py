@@ -23,7 +23,7 @@ from .media import check_stream, scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
 from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
-from .scene import take_scene
+from .scene import has_scene, take_scene
 from .sources import instar_label
 
 if TYPE_CHECKING:
@@ -349,12 +349,14 @@ class Api:
         except ValueError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
         if "masks" in body:
-            # zones bound just now: the camera points there - take their scene
+            # zones bound just now (or without a scene yet): the camera points
+            # there - take their scene
             before = {m.id: m.view for m in cam.masks}
             fresh = [
                 m["id"]
                 for m in saved.get("masks", [])
-                if m.get("view") and (m["id"] not in before or before[m["id"]] != m["view"])
+                if m.get("view")
+                and (before.get(m["id"]) != m["view"] or not has_scene(cam.id, m["id"]))
             ]
             take_scene(cam.id, fresh)
         _LOGGER.info("Camera %s settings changed: %s", cam.name, ", ".join(sorted(body)))

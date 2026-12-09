@@ -42,7 +42,7 @@ from .offers import Offers
 from .ollama import PullJobs
 from .probe import ProbeError, probe_camera
 from .ptz import OrientationTracker, PtzController, controller_for
-from .scene import PENDING, SceneWatch
+from .scene import PENDING, SCENES, SceneWatch
 from .settings import Settings
 from .sources import ReolinkPoller, fetch_snapshot
 from .storage import Retention, disk_percent
@@ -471,7 +471,7 @@ class AlcedoApp:
                     cam.id,
                     cam.sub_url or cam.main_url,
                     cam.masks,
-                    DATA / "scenes",
+                    SCENES,
                     tracker.set_scene,
                     PENDING.setdefault(cam.id, {}),
                 )
