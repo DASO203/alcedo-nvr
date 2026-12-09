@@ -107,6 +107,8 @@ BUILTIN_MIN_TIMEOUT = 300  # s: Alcedo AI runs on the CPU of the Home Assistant 
 QUEUE_LIMIT = 900  # s: a review that waited this long for its turn is given up
 IMAGE_WIDTH = 768
 LIGHT_WIDTH = 512  # light reviews: 1 picture, smaller - about a third of the work
+BUILTIN_WIDTH = 640  # Alcedo AI (CPU): about 30 % less work than 768 px
+BUILTIN_LIGHT_WIDTH = 448
 SLOW_SHARE = 0.5  # a review that needs half of the time limit switches to light reviews
 FAST_SHARE = 0.15  # ... and this many light reviews in a row this fast switch back
 FAST_STREAK = 10
@@ -155,7 +157,10 @@ class LlmReviewer:
 
     @property
     def image_width(self) -> int:
-        return LIGHT_WIDTH if self.light else IMAGE_WIDTH
+        """Picture width for the model (Alcedo AI runs on the CPU: a bit smaller)."""
+        if self.light:
+            return BUILTIN_LIGHT_WIDTH if self.builtin else LIGHT_WIDTH
+        return BUILTIN_WIDTH if self.builtin else IMAGE_WIDTH
 
     def _pace(self, seconds: float, timed_out: bool) -> None:
         """Switch light reviews on for a slow computer - and off again when it is fast."""
@@ -243,7 +248,7 @@ class LlmReviewer:
                 self._pace(self.timeout, timed_out=True)
                 if not light_before and images:
                     _LOGGER.info("AI review of %s ran out of time - trying a light review", camera)
-                    small = await scale_jpeg(images[0], LIGHT_WIDTH)
+                    small = await scale_jpeg(images[0], self.image_width)
                     verdict = await self._review_once(camera, trigger, [small])
             return verdict
         finally:

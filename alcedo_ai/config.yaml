@@ -1,5 +1,5 @@
 name: Alcedo AI
-version: "0.2.0"
+version: "0.3.0"
 slug: alcedo_ai
 description: Built-in local AI for Alcedo NVR - a small vision model that reviews alarms, no Ollama needed
 url: https://github.com/DASO203/alcedo-nvr

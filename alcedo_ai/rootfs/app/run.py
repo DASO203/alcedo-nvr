@@ -39,6 +39,24 @@ MODELS = {
     },
 }
 CHUNK = 1024 * 1024
+NICE = 10  # engine priority below Alcedo NVR's recorders
+
+
+def auto_threads() -> int:
+    """All cores but one - that one stays free for recordings and the live view."""
+    cores = os.cpu_count() or 4
+    return max(1, cores - 1) if cores > 2 else cores
+
+
+def cpu_name() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.lower().startswith(("model name", "hardware", "cpu model")):
+                return line.split(":", 1)[1].strip()
+    except (OSError, IndexError):
+        pass
+    return "unknown CPU"
+
 
 STATE: dict = {
     "status": "starting",
@@ -171,7 +189,14 @@ def run_engine(args: list[str]) -> tuple[int, list[str]]:
     """Run llama-server, mirror its output to the log, keep the last lines."""
     lines: list[str] = []
     proc = subprocess.Popen(  # noqa: S603 - fixed arguments
-        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        # lower priority: recordings and the live view of Alcedo NVR come first - the
+        # AI takes what is left (it is not in a hurry, a recording is)
+        preexec_fn=lambda: os.nice(NICE),
     )
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -187,12 +212,13 @@ def main() -> None:
     except (OSError, ValueError):
         options = {}
     model_key = options.get("model") if options.get("model") in MODELS else "standard"
-    threads = int(options.get("threads") or 0) or (os.cpu_count() or 4)
+    threads = int(options.get("threads") or 0) or auto_threads()
 
     server = status_server()
     free = free_memory_gb()
     log(
-        f"Alcedo AI starting with {MODELS[model_key]['label']}, {threads} thread(s)"
+        f"Alcedo AI starting with {MODELS[model_key]['label']}, {threads} thread(s) "
+        f"of {os.cpu_count()} ({cpu_name()})"
         + (f", {free:.1f} GB RAM free" if free is not None else "")
     )
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-09
+
+- **Recordings come first**: the AI engine runs at a lower priority and, with *threads* on 0 (automatic), uses all processor cores but one. On smaller machines alarm recordings no longer lose frames while the AI works, and the AI no longer competes with them.
+- The log names the processor at start (helps to judge how long a review takes).
+
 ## 0.2.0 - 2026-12-03
 
 - **No more building on your system**: the AI engine (llama.cpp server) now comes prebuilt from the official llama.cpp image for amd64 and arm64. Installing takes about as long as downloading ~300 MB instead of compiling for a long time - which could also fail on systems with little memory.

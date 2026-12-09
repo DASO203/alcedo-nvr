@@ -396,8 +396,10 @@ class AlcedoApp:
                     "orientation": None
                     if pos is None
                     else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
-                    # grid tiles stream live; Ring only during events (live view on request)
+                    # live in the camera view / wall; Ring only during events or on request
                     "live": not cam.battery_saving or active is not None,
+                    # cheap HTTP picture: the dashboard refreshes it every 3 s
+                    "fast_picture": self._http_snapshot(cam),
                     "live_on_request": True,
                     "picture_error": self.picture_errors.get(cam.id),
                 }

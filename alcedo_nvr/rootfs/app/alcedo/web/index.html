@@ -370,7 +370,6 @@
   <section id="view-live">
     <div class="title"><div><h1>Live</h1><div class="sub" id="live-sub"></div></div>
       <div class="toolbar">
-        <div class="seg" id="live-mode"><button data-m="snap" class="on">Still</button><button data-m="live">Live</button></div>
         <button class="btn icon" id="wall-btn" title="Live wall in full screen"><svg class="i"><use href="#i-grid"/></svg></button>
         <button class="btn" id="arrange-btn" title="Arrange cameras"><svg class="i"><use href="#i-move"/></svg><span>Arrange</span></button>
         <button class="btn primary" data-action="add-camera"><svg class="i"><use href="#i-plus"/></svg>Camera</button>
@@ -486,7 +485,11 @@ const stateOf = e => e.confirmed === null || e.confirmed === undefined ? "p" : e
 const STATE_TEXT = { c: "Alarm", r: "No alarm", p: "Reviewing" };
 
 const UI_VERSION = "__ALCEDO_VERSION__";  // filled in by the app
-let INFO = null, EVENTS = [], VIEW = "live", FILTER = "all", LIVE = store.get("live", false);
+/* The dashboard shows still pictures only - a live stream per tile cost a video
+   decoder and a JPEG encoder per camera and viewer (the recordings suffered on small
+   machines). Live video: open a camera, or the live wall. */
+let INFO = null, EVENTS = [], VIEW = "live", FILTER = "all";
+const LIVE = false;
 
 /* ================================================================== navigation */
 function show(view) {
@@ -592,7 +595,7 @@ function tileHtml(c, live) {
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
   const isLive = live && c.live;
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}" data-mode="${isLive ? "live" : "still"}">
-    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : "data-snap"} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : `data-snap${c.fast_picture ? " data-fast" : ""}`} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
@@ -643,7 +646,6 @@ function renderLive() {
   const cams = INFO.cameras;
   if (ARRANGE) return;  // do not rebuild the grid while the user arranges it
   $("#live-sub").textContent = cams.length ? `${cams.length} camera${cams.length > 1 ? "s" : ""} · ${cams.reduce((n, c) => n + c.today.confirmed, 0)} alarm(s) today` : "";
-  $$("#live-mode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "live") === LIVE));
   const grid = $("#live-grid");
   // rebuild only when cameras or their order change; everything else is updated in place
   const sig = cams.map(c => c.id).join("|") + LIVE;
@@ -683,7 +685,6 @@ function renderLive() {
   $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">No events yet.</span></div>`;
   bindEvents($("#live-events"));
 }
-$$("#live-mode button").forEach(b => { b.onclick = () => { LIVE = b.dataset.m === "live"; store.set("live", LIVE); renderLive(); }; });
 $("#wall-btn").onclick = () => liveWall();
 
 /* ---- arrange cameras: drag & drop (desktop) or the arrows on each tile (phones) */
@@ -1694,6 +1695,11 @@ document.addEventListener("visibilitychange", () => {
 });
 refresh();
 setInterval(() => { if (!$("#layer").children.length && !document.hidden && !$(".wall")) refresh(); }, 10000);
+// cameras with a cheap HTTP picture (Reolink, INSTAR): a new still every 3 s, nearly live
+setInterval(() => {
+  if (VIEW !== "live" || ARRANGE || document.hidden || $("#layer").children.length || $(".wall")) return;
+  $$("#live-grid img[data-fast]").forEach(img => swapSnap(img, snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH)));
+}, 3000);
 </script>
 </body>
 </html>

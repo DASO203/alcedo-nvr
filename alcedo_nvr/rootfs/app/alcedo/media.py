@@ -271,7 +271,7 @@ class Recorder:
             "-preset",
             "veryfast",
             "-crf",
-            "23",
+            "21" if self._on_demand else "23",  # Ring: scaled to 720p - keep the detail
             "-pix_fmt",
             "yuv420p",
             "-force_key_frames",
