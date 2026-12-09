@@ -429,6 +429,7 @@ class AlcedoApp:
                 "last_error": self.reviewer.last_error,
                 "last_seconds": self.reviewer.last_seconds,
                 "light": self.reviewer.light,
+                "paused": self.reviewer.paused,
                 "timeout": self.reviewer.timeout,
                 "state": self.reviewer.state,
                 "detail": self.reviewer.state_detail,

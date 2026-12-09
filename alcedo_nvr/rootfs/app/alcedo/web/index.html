@@ -533,6 +533,9 @@ function renderAiChip(llm) {
   const chip = $("#chip-ai");
   const model = esc(llm.model || "");
   const [dot, text, tip] = !llm.enabled ? ["", "AI off", "Local AI review is switched off"]
+    : llm.paused ? ["bad", "AI too slow", `${llm.last_error || "AI review paused"}. `
+        + "This computer is too slow for the AI next to the recordings: run the AI on a faster "
+        + "computer or switch AI review off (Settings › AI)."]
     : llm.state === "ready" && llm.last_error ? ["warn", `AI ${model}`, `Last review failed: ${llm.last_error}`]
     : llm.state === "ready" ? ["ok", `AI ${model}`, `Ready · ${llm.reviews} review(s) since the start`
         + (llm.last_seconds ? ` · last one took ${Math.round(llm.last_seconds)} s` : "")

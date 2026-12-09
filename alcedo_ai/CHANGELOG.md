@@ -3,6 +3,7 @@
 ## 0.3.0 - 2026-12-09
 
 - **Recordings come first**: the AI engine runs at a lower priority and, with *threads* on 0 (automatic), uses all processor cores but one. On smaller machines alarm recordings no longer lose frames while the AI works, and the AI no longer competes with them.
+- With 2 cores one is kept free as well (the AI gets one core); the log warns that such a machine is too slow for AI reviews.
 - The log names the processor at start (helps to judge how long a review takes).
 
 ## 0.2.0 - 2026-12-03

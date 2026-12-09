@@ -44,8 +44,7 @@ NICE = 10  # engine priority below Alcedo NVR's recorders
 
 def auto_threads() -> int:
     """All cores but one - that one stays free for recordings and the live view."""
-    cores = os.cpu_count() or 4
-    return max(1, cores - 1) if cores > 2 else cores
+    return max(1, (os.cpu_count() or 4) - 1)
 
 
 def cpu_name() -> str:
@@ -221,6 +220,12 @@ def main() -> None:
         f"of {os.cpu_count()} ({cpu_name()})"
         + (f", {free:.1f} GB RAM free" if free is not None else "")
     )
+    if (os.cpu_count() or 4) <= 2:
+        log(
+            "WARNING: 2 CPU cores or fewer - one review can take several minutes and "
+            "Alcedo NVR pauses reviews that run out of time. Better: run the AI on a faster "
+            "computer (Ollama, LM Studio) or switch AI review off."
+        )
 
     delay = 30
     while True:

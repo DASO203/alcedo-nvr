@@ -3,6 +3,8 @@
 ## 0.9.11 - 2026-12-09
 
 - **Recordings come first, the AI takes what is left**: on smaller machines the local AI used every processor core at the same priority as the recordings. During an alarm both ran at once - the AI ran out of time and the recordings lost frames (blurred, broken blocks). Alcedo AI 0.3.0 now runs at a lower priority and keeps one core free; Alcedo NVR sends it smaller pictures (640 px, light reviews 448 px).
+- **Too slow for the AI: reviews pause instead of blocking the CPU**: if even a light review (one small picture) runs out of time, Alcedo pauses AI reviews for an hour and keeps the alarms. The AI chip turns red ("AI too slow") and explains what to do - on a small machine (2 cores, e.g. AMD E2 / Celeron thin clients) the recordings need the processor more than the AI.
+- **Weak processors (2 cores or fewer)**: Ring recordings are encoded with a lighter x264 preset ("superfast") so the encoder keeps up in real time instead of losing pictures.
 - **Ring recordings sharper**: encoded with higher quality (CRF 21 instead of 23) at 1280x720.
 - **Dashboard: still pictures only, no Still / Live switch any more**: a live stream per tile cost a video decoder and a JPEG encoder per camera and per open browser, which slowed recordings down on small machines. Cameras with a fast picture (Reolink, INSTAR, snapshot URL) now get a new picture every 3 seconds - almost live, at a fraction of the cost; other cameras every 10 seconds. Live video: open a camera, or the live wall.
 

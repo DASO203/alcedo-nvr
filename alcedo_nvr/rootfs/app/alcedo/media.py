@@ -94,6 +94,16 @@ def recording_ranges(
 STEADY_FPS = 15  # Ring: constant frame rate - smooth clips and live view
 
 
+def encoder_preset() -> str:
+    """x264 preset: a weak CPU (2 cores or fewer) must keep up in real time.
+
+    An encoder that falls behind loses pictures of the camera - the recording
+    turns blurry and blocky. "superfast" needs about half of the CPU of
+    "veryfast" and keeps the deblocking filter (unlike "ultrafast").
+    """
+    return "superfast" if (os.cpu_count() or 4) <= 2 else "veryfast"
+
+
 def steady_filter(width: int, height: int, fps: int = STEADY_FPS) -> str:
     """Constant size and frame rate, whatever the camera sends.
 
@@ -269,7 +279,7 @@ class Recorder:
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            encoder_preset(),
             "-crf",
             "21" if self._on_demand else "23",  # Ring: scaled to 720p - keep the detail
             "-pix_fmt",

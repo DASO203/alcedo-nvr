@@ -629,3 +629,47 @@ def test_slow_ai_gets_light_reviews(monkeypatch):
     builtin = LlmReviewer(None, LlmConfig(True, "openai", "http://x-alcedo-ai:8080", "alcedo-ai",
                                           "en", "", 2, 0.6, 120))  # fmt: skip
     assert builtin.timeout == 300
+
+
+def test_too_slow_ai_pauses(monkeypatch):
+    """Even a light review runs out of time: reviews pause, alarms are kept, no CPU is spent."""
+    import asyncio
+
+    import aiohttp
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo.config import LlmConfig
+    import alcedo.llm as llm_mod
+    from alcedo.llm import LlmReviewer
+
+    async def small(data, width=768):
+        return b"small"
+
+    monkeypatch.setattr(llm_mod, "scale_jpeg", small)
+    calls = []
+
+    async def chat(request):
+        calls.append(1)
+        await asyncio.sleep(3)  # always too slow
+        return web.json_response({})
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", chat)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            async with aiohttp.ClientSession() as session:
+                cfg = LlmConfig(True, "openai", str(server.make_url("")), "m", "en", "", 2, 0.6, 1)
+                rev = LlmReviewer(session, cfg)
+                first = await rev.review("Tor", "motion", [b"a", b"b"])
+                second = await rev.review("Tor", "motion", [b"a", b"b"])
+                return rev, first, second
+        finally:
+            await server.close()
+
+    rev, first, second = asyncio.run(run())
+    assert len(calls) == 2  # full + light review, then nothing more
+    assert rev.paused and first.alarm and second.alarm
+    assert "too slow" in first.error and second.error == first.error

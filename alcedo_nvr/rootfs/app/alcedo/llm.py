@@ -109,6 +109,7 @@ IMAGE_WIDTH = 768
 LIGHT_WIDTH = 512  # light reviews: 1 picture, smaller - about a third of the work
 BUILTIN_WIDTH = 640  # Alcedo AI (CPU): about 30 % less work than 768 px
 BUILTIN_LIGHT_WIDTH = 448
+PAUSE = 3600  # s: even a light review ran out of time - no reviews for this long
 SLOW_SHARE = 0.5  # a review that needs half of the time limit switches to light reviews
 FAST_SHARE = 0.15  # ... and this many light reviews in a row this fast switch back
 FAST_STREAK = 10
@@ -120,7 +121,9 @@ class LlmReviewer:
     One review at a time: a local model works on one request anyway, and the
     time limit should count the work, not the wait behind other alarms. On a
     slow computer (a review needs half of the time limit, or runs out of it)
-    the reviews become *light*: one smaller picture instead of several.
+    the reviews become *light*: one smaller picture instead of several. When
+    even a light review runs out of time, reviews pause for an hour: the AI
+    would only keep the CPU busy that the recordings need (alarms are kept).
     """
 
     def __init__(self, session: aiohttp.ClientSession, cfg: LlmConfig) -> None:
@@ -131,6 +134,7 @@ class LlmReviewer:
         self.last_seconds: float | None = None
         self.light = False
         self._fast = 0  # light reviews in a row that were fast
+        self._paused_until = 0.0  # monotonic
         self.reviews = 0
         # what the AI server does right now (checked regularly, shown in the web UI):
         # checking | ready | loading | unreachable | model_missing
@@ -149,6 +153,11 @@ class LlmReviewer:
     def timeout(self) -> int:
         """Seconds one review may take (Alcedo AI: at least 5 minutes)."""
         return max(self._cfg.timeout, BUILTIN_MIN_TIMEOUT) if self.builtin else self._cfg.timeout
+
+    @property
+    def paused(self) -> bool:
+        """Too slow: even a light review ran out of time (reviews pause for an hour)."""
+        return time.monotonic() < self._paused_until
 
     @property
     def frames(self) -> int:
@@ -236,23 +245,55 @@ class LlmReviewer:
         Reviews run one after the other; a review that runs out of time is
         repeated once as a light review (one smaller picture).
         """
+        if self.paused:
+            return self._skipped()
         try:
             await asyncio.wait_for(self._turn.acquire(), QUEUE_LIMIT)
         except TimeoutError:
             return self._failed("TimeoutError", "the AI is busy with other alarms", 0.0)
         try:
+            if self.paused:  # paused while this review waited for its turn
+                return self._skipped()
             verdict = await self._review_once(camera, trigger, images)
-            timed_out = bool(verdict.error and verdict.error.startswith("TimeoutError"))
-            if timed_out:
+            if self._timed_out(verdict):
                 light_before = self.light
                 self._pace(self.timeout, timed_out=True)
                 if not light_before and images:
                     _LOGGER.info("AI review of %s ran out of time - trying a light review", camera)
                     small = await scale_jpeg(images[0], self.image_width)
                     verdict = await self._review_once(camera, trigger, [small])
+                if self._timed_out(verdict):
+                    self._paused_until = time.monotonic() + PAUSE
+                    self.last_error = (
+                        f"too slow: even one small picture took over {self.timeout} s - "
+                        f"reviews paused for {PAUSE // 60} min, alarms are kept"
+                    )
+                    _LOGGER.warning(
+                        "AI review is too slow for this computer - paused for %d min "
+                        "(the recordings need the CPU). Run the AI on a faster computer "
+                        "or switch AI review off.",
+                        PAUSE // 60,
+                    )
+                    verdict.error = self.last_error
             return verdict
         finally:
             self._turn.release()
+
+    @staticmethod
+    def _timed_out(verdict: Verdict) -> bool:
+        return bool(verdict.error and verdict.error.startswith("TimeoutError"))
+
+    def _skipped(self) -> Verdict:
+        """Paused: no review, the alarm is kept (last_error keeps the reason)."""
+        return Verdict(
+            alarm=True,
+            confidence=0.0,
+            objects=[],
+            description="",
+            model=self._cfg.model,
+            seconds=0.0,
+            error=self.last_error or "AI review paused",
+        )
 
     def _failed(self, kind: str, message: str, seconds: float) -> Verdict:
         self.last_error = f"{kind}: {message}"[:200]
