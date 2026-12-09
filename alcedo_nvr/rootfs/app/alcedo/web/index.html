@@ -1169,11 +1169,11 @@ async function maskEditor(cam, extra) {
   $$("#policy button", sheet).forEach(b => { b.classList.toggle("on", b.dataset.p === policy); b.onclick = () => { policy = b.dataset.p; $$("#policy button", sheet).forEach(x => x.classList.toggle("on", x === b)); }; });
   $("#rec", sheet).onchange = ev => { recordings = ev.target.checked; };
   const currentView = () => {
-    const p = ptz.position;
-    if (!p) return null;
+    const p = ptz.position || {};
     if (p.pan != null) return { pan: p.pan, tilt: p.tilt ?? 0, ...(p.zoom != null ? { zoom: p.zoom } : {}), tolerance: 40, label: posText(p).replace("Orientation: ", "") };
     if (p.preset != null) return { preset: p.preset, tolerance: 40, label: `position ${Number(p.preset) + 1}` };
-    return null;
+    // the camera does not say where it points: Alcedo recognises the view by its picture
+    return { scene: true, tolerance: 40, label: "this view (recognised by the picture)" };
   };
   function drawRects() {
     $$(".r", canvas).forEach(el => el.remove());

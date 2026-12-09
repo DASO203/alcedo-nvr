@@ -84,8 +84,10 @@ def validate_view(raw: Any) -> dict[str, Any] | None:
             view[key] = _num(raw[key], -1e6, 1e6, key)
     if raw.get("preset") not in (None, ""):
         view["preset"] = str(raw["preset"])[:40]
-    if not ("pan" in view or "preset" in view):
-        raise ValueError("view: pan/tilt or preset required")
+    if raw.get("scene"):
+        view["scene"] = True  # recognised by the picture only (camera reports nothing)
+    if not ("pan" in view or "preset" in view or "scene" in view):
+        raise ValueError("view: pan/tilt, preset or scene required")
     view["tolerance"] = _num(raw.get("tolerance", 40), 1, 1e5, "tolerance")
     if raw.get("label"):
         view["label"] = str(raw["label"])[:60]

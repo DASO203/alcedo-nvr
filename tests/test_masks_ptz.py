@@ -969,3 +969,43 @@ def test_turned_away_switches_bound_masks_off():
     ctrl._call = fails
     asyncio.run(tracker.refresh())
     assert [m.id for m in tracker.active] == ["p"]  # back at the preset
+
+
+def test_scene_judge_recognises_turning_away_and_back():
+    """A camera that reports nothing: the picture tells whether it looks at the zone's scene."""
+    import numpy as np
+
+    from alcedo.masks import Mask
+    from alcedo.scene import HEIGHT, WIDTH, SceneJudge
+
+    rng = np.random.default_rng(1)
+    home = (rng.random((HEIGHT, WIDTH)) * 200).astype(np.uint8)
+    elsewhere = (rng.random((HEIGHT, WIDTH)) * 200).astype(np.uint8)
+    zone = Mask("z", "Z", ((0.1, 0.1, 0.2, 0.2),), {"scene": True})
+    judge = SceneJudge((zone,), {})
+    for _ in range(3):
+        judge.feed(home)
+    judge.capture("z", home)
+    states = []
+    for pic in [elsewhere] * 5 + [home] * 3:
+        judge.feed(pic)
+        states.append(judge.state["z"])
+    assert states[:3] == [True, True, True]  # a few seconds of patience (passing truck)
+    assert states[3] is False and states[4] is False  # turned away: zone off
+    assert states[-1] is True  # back: zone on
+    # night (darker, less contrast) is still the same scene
+    night = (home.astype(np.float32) * 0.4 + 20).astype(np.uint8)
+    for _ in range(5):
+        judge.feed(night)
+    assert judge.state["z"] is True
+
+
+def test_scene_decides_bound_masks():
+    zone = Mask("z", "Z", ((0, 0, 0.2, 0.2),), {"preset": "0"})
+    always = Mask("a", "A", ((0.5, 0.5, 0.2, 0.2),), None)
+    masks = (zone, always)
+    # preset 0 reached via Alcedo, but the picture shows the camera was turned in its app
+    pos = Position(preset="0")
+    assert [m.id for m in active_masks(masks, pos, "apply")] == ["z", "a"]
+    assert [m.id for m in active_masks(masks, pos, "apply", {"z": False})] == ["a"]
+    assert [m.id for m in active_masks(masks, None, "apply", {"z": True})] == ["z", "a"]

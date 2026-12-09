@@ -71,22 +71,32 @@ def view_matches(view: dict[str, Any], pos: Position) -> bool:
 
 
 def active_masks(
-    masks: tuple[Mask, ...], pos: Position | None, unknown_policy: str = "apply"
+    masks: tuple[Mask, ...],
+    pos: Position | None,
+    unknown_policy: str = "apply",
+    scene: dict[str, bool] | None = None,
 ) -> tuple[Mask, ...]:
     """Masks that apply right now.
 
     Masks without a view always apply. Bound masks apply when the camera is
-    at their view; while the orientation is unknown, ``unknown_policy``
-    decides ("apply" = better too much black than too little).
+    at their view: by the pan / tilt the camera reports, else by its picture
+    (``scene``: zone id -> the camera looks at the zone's scene, see
+    scene.py), else by the preset Alcedo moved it to. While nothing is known,
+    ``unknown_policy`` decides ("apply" = better too much black than too little).
     """
     out = []
     for mask in masks:
         if mask.view is None:
-            out.append(mask)
+            hit = True
+        elif pos is not None and pos.pan is not None and "pan" in mask.view:
+            hit = view_matches(mask.view, pos)
+        elif scene and mask.id in scene:
+            hit = scene[mask.id]
         elif pos is None or not pos.known:
-            if unknown_policy == "apply":
-                out.append(mask)
-        elif view_matches(mask.view, pos):
+            hit = unknown_policy == "apply"
+        else:
+            hit = view_matches(mask.view, pos)
+        if hit:
             out.append(mask)
     return tuple(out)
 

@@ -42,6 +42,7 @@ from .offers import Offers
 from .ollama import PullJobs
 from .probe import ProbeError, probe_camera
 from .ptz import OrientationTracker, PtzController, controller_for
+from .scene import PENDING, SceneWatch
 from .settings import Settings
 from .sources import ReolinkPoller, fetch_snapshot
 from .storage import Retention, disk_percent
@@ -463,6 +464,19 @@ class AlcedoApp:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(tracker.refresh(), 6)
             tracker.start()
+            if any(m.view for m in cam.masks) and (
+                tracker.position is None or tracker.position.pan is None
+            ):
+                watch = SceneWatch(
+                    cam.id,
+                    cam.sub_url or cam.main_url,
+                    cam.masks,
+                    DATA / "scenes",
+                    tracker.set_scene,
+                    PENDING.setdefault(cam.id, {}),
+                )
+                watch.start()
+                self._workers.append(watch)
             if cam.record in ("events", "continuous"):
                 rec = self._recorder(cam)
                 rec.start()

@@ -256,6 +256,7 @@ class OrientationTracker:
         self._on_change = on_change
         self._interval = interval
         self.position: Position | None = None
+        self.scene: dict[str, bool] = {}  # zone id -> camera looks at its scene
         self.updated = 0.0
         self.active: tuple[Mask, ...] = active_masks(cam.masks, None, cam.mask_unknown)
         self._task: asyncio.Task | None = None
@@ -293,10 +294,18 @@ class OrientationTracker:
             pos = Position(preset=self.controller.last_preset, away=self.controller.moved)
         self.set_position(pos)
 
+    def set_scene(self, scene: dict[str, bool]) -> None:
+        """From the picture: which bound zones' scenes the camera looks at."""
+        self.scene = scene
+        self._apply()
+
     def set_position(self, pos: Position | None) -> None:
         self.position = pos
         self.updated = time.time()
-        active = active_masks(self.cam.masks, pos, self.cam.mask_unknown)
+        self._apply()
+
+    def _apply(self) -> None:
+        active = active_masks(self.cam.masks, self.position, self.cam.mask_unknown, self.scene)
         if {m.id for m in active} != {m.id for m in self.active}:
             _LOGGER.info(
                 "Camera %s: privacy masks now %s",

@@ -23,6 +23,7 @@ from .media import check_stream, scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
 from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
+from .scene import take_scene
 from .sources import instar_label
 
 if TYPE_CHECKING:
@@ -314,6 +315,15 @@ class Api:
     async def _settle(self, tracker: Any, delay: float) -> None:
         await asyncio.sleep(delay)  # wait until the camera stopped moving
         await tracker.refresh()
+        pos = tracker.position
+        if pos is not None and pos.preset is not None and not pos.away:
+            # at a preset via Alcedo: (re)take the scene of the zones bound to it
+            zones = [
+                m.id
+                for m in tracker.cam.masks
+                if m.view and str(m.view.get("preset")) == str(pos.preset)
+            ]
+            take_scene(tracker.cam.id, zones, delay=2)
 
     # --------------------------------------------------------------- camera settings
 
@@ -338,6 +348,15 @@ class Api:
             saved = await asyncio.to_thread(self.app.settings.update_camera, cam.id, body)
         except ValueError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
+        if "masks" in body:
+            # zones bound just now: the camera points there - take their scene
+            before = {m.id: m.view for m in cam.masks}
+            fresh = [
+                m["id"]
+                for m in saved.get("masks", [])
+                if m.get("view") and (m["id"] not in before or before[m["id"]] != m["view"])
+            ]
+            take_scene(cam.id, fresh)
         _LOGGER.info("Camera %s settings changed: %s", cam.name, ", ".join(sorted(body)))
         self.app.request_reload()
         return web.json_response({"saved": saved, "restarting": True})
