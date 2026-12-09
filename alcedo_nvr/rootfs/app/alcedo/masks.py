@@ -27,10 +27,13 @@ class Position:
     tilt: float | None = None
     zoom: float | None = None
     preset: str | None = None  # last preset moved to via Alcedo (INSTAR: only source)
+    # turned by hand via Alcedo since the last preset: the camera does not point at
+    # a saved orientation any more (for cameras that do not report pan / tilt)
+    away: bool = False
 
     @property
     def known(self) -> bool:
-        return self.pan is not None or self.preset is not None
+        return self.pan is not None or self.preset is not None or self.away
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +67,7 @@ def view_matches(view: dict[str, Any], pos: Position) -> bool:
         return True
     if "preset" in view and pos.preset is not None:
         return str(view["preset"]) == str(pos.preset)
-    return False
+    return False  # turned away (or bound to pan / tilt the camera does not report)
 
 
 def active_masks(

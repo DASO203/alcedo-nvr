@@ -270,7 +270,13 @@ class Api:
                 **caps,
                 "position": None
                 if pos is None
-                else {"pan": pos.pan, "tilt": pos.tilt, "zoom": pos.zoom, "preset": pos.preset},
+                else {
+                    "pan": pos.pan,
+                    "tilt": pos.tilt,
+                    "zoom": pos.zoom,
+                    "preset": pos.preset,
+                    "away": pos.away,
+                },
                 "masks_active": [m.id for m in self.app.active_masks(cam.id)],
             }
         )

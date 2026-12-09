@@ -19,6 +19,7 @@ from alcedo.ollama import RECOMMENDED, is_vision_name
 from alcedo.ptz import (
     InstarPtz,
     OrientationTracker,
+    PtzError,
     ReolinkPtz,
     controller_for,
     parse_reolink_position,
@@ -929,3 +930,42 @@ def test_offers_without_login_are_handed_over_by_home_assistant(tmp_path, monkey
             await client.close()
 
     asyncio.run(run())
+
+
+def test_turned_away_switches_bound_masks_off():
+    """A camera that does not report pan / tilt: turned by hand via Alcedo, a zone
+    bound to a preset no longer blacks out the same spot of the picture."""
+    import asyncio
+
+    opts = {"cameras": [{"name": "R", "type": "reolink", "host": "h"}]}
+    settings = {
+        "cameras": {
+            "r": {
+                "masks": [
+                    {"id": "p", "name": "P", "rects": [[0, 0, 0.3, 0.3]], "view": {"preset": "0"}},
+                ],
+                "mask_unknown": "apply",
+            }
+        }
+    }
+    cam = parse_options(opts, [], settings).cameras[0]
+    ctrl = controller_for(None, cam, "auto")
+    tracker = OrientationTracker(cam, ctrl, lambda c, m: None)
+    assert [m.id for m in tracker.active] == ["p"]  # unknown at the start: black out
+
+    async def ok(cmds):
+        return [{"code": 0}]
+
+    async def fails(cmds):
+        raise PtzError("no position")
+
+    ctrl._call = ok
+    asyncio.run(ctrl.move("left", 10))
+    ctrl._call = fails
+    asyncio.run(tracker.refresh())
+    assert tracker.position.away and tracker.active == ()  # turned away: picture stays clear
+    ctrl._call = ok
+    asyncio.run(ctrl.goto("0"))
+    ctrl._call = fails
+    asyncio.run(tracker.refresh())
+    assert [m.id for m in tracker.active] == ["p"]  # back at the preset

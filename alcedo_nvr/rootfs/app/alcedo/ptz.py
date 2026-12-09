@@ -81,6 +81,13 @@ class PtzController:
         self._session = session
         self.cam = cam
         self.last_preset: str | None = None
+        self.moved = False  # turned by hand via Alcedo since the last preset
+
+    def _turned(self) -> None:
+        self.last_preset, self.moved = None, True
+
+    def _at_preset(self, preset: str) -> None:
+        self.last_preset, self.moved = str(preset), False
 
     async def capabilities(self) -> dict[str, Any]:
         raise NotImplementedError
@@ -98,7 +105,7 @@ class PtzController:
         raise NotImplementedError
 
     async def position(self) -> Position:
-        return Position(preset=self.last_preset)
+        return Position(preset=self.last_preset, away=self.moved)
 
 
 class ReolinkPtz(PtzController):
@@ -150,7 +157,7 @@ class ReolinkPtz(PtzController):
     async def move(self, direction: str, speed: int) -> None:
         if direction not in DIRECTIONS:
             raise PtzError("unknown direction")
-        self.last_preset = None
+        self._turned()
         await self._ctrl(DIRECTIONS[direction], speed=max(1, min(64, speed)))
 
     async def stop(self) -> None:
@@ -161,7 +168,7 @@ class ReolinkPtz(PtzController):
 
     async def goto(self, preset: str) -> None:
         await self._ctrl("ToPos", id=int(preset), speed=32)
-        self.last_preset = str(preset)
+        self._at_preset(preset)
 
     async def position(self) -> Position:
         ch = {"channel": self.cam.channel}
@@ -172,7 +179,7 @@ class ReolinkPtz(PtzController):
             ]
         )
         pan, tilt, zoom = parse_reolink_position(reply)
-        return Position(pan=pan, tilt=tilt, zoom=zoom, preset=self.last_preset)
+        return Position(pan=pan, tilt=tilt, zoom=zoom, preset=self.last_preset, away=self.moved)
 
 
 class InstarPtz(PtzController):
@@ -201,7 +208,7 @@ class InstarPtz(PtzController):
         act = direction.split("_")[0] if direction in DIRECTIONS else None
         if act is None:
             raise PtzError("unknown direction")
-        self.last_preset = None
+        self._turned()
         await self._get(
             "ptzctrl.cgi", {"-step": "0", "-act": act, "-speed": str(max(1, min(63, speed)))}
         )
@@ -211,7 +218,7 @@ class InstarPtz(PtzController):
 
     async def goto(self, preset: str) -> None:
         await self._get("param.cgi", {"cmd": "preset", "-act": "goto", "-number": str(int(preset))})
-        self.last_preset = str(preset)
+        self._at_preset(preset)
 
 
 def controller_for(
@@ -252,6 +259,7 @@ class OrientationTracker:
         self.updated = 0.0
         self.active: tuple[Mask, ...] = active_masks(cam.masks, None, cam.mask_unknown)
         self._task: asyncio.Task | None = None
+        self._failing = False
 
     @property
     def needs_polling(self) -> bool:
@@ -272,8 +280,17 @@ class OrientationTracker:
             return
         try:
             pos = await self.controller.position()
-        except PtzError:
-            pos = Position(preset=self.controller.last_preset)
+            self._failing = False
+        except PtzError as err:
+            if not self._failing:  # once, not every 3 s
+                _LOGGER.warning(
+                    "Camera %s does not report where it points (%s) - privacy zones bound to "
+                    "an orientation follow the presets Alcedo moves to",
+                    self.cam.name,
+                    err,
+                )
+                self._failing = True
+            pos = Position(preset=self.controller.last_preset, away=self.controller.moved)
         self.set_position(pos)
 
     def set_position(self, pos: Position | None) -> None:

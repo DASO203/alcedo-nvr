@@ -995,6 +995,7 @@ function posText(p) {
   if (!p) return "Orientation: unknown";
   if (p.pan != null) return `Orientation: pan ${Math.round(p.pan)} · tilt ${Math.round(p.tilt ?? 0)}${p.zoom != null ? ` · zoom ${Math.round(p.zoom)}` : ""}`;
   if (p.preset != null) return `Orientation: position ${Number(p.preset) + 1}`;
+  if (p.away) return "Orientation: turned away from the saved positions";
   return "Orientation: unknown";
 }
 async function liveTab(cam, body, sheet) {
