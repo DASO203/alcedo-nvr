@@ -22,6 +22,8 @@ class FakeReviewer:
         self.alarm = alarm
         self.enabled = True
         self.calls = 0
+        self.frames = 2
+        self.image_width = 768
 
     async def review(self, camera, trigger, images):
         self.calls += 1

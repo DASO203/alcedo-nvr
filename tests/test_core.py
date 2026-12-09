@@ -578,3 +578,54 @@ def test_webdav_export(tmp_path):
         }
     ).export
     assert Exporter(host_only).webdav_base() == "https://nas.local:5006"
+
+
+def test_slow_ai_gets_light_reviews(monkeypatch):
+    """A review that runs out of time is repeated with one smaller picture - and stays light."""
+    import asyncio
+    import json
+
+    import aiohttp
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo.config import LlmConfig
+    import alcedo.llm as llm_mod
+    from alcedo.llm import LlmReviewer
+
+    async def small(data, width=768):
+        return b"small"
+
+    monkeypatch.setattr(llm_mod, "scale_jpeg", small)
+    seen = []
+    answer = {"alarm": True, "confidence": 0.9, "objects": ["person"], "description": "A person"}
+
+    async def chat(request):
+        body = await request.json()
+        pictures = len(body["messages"][0]["content"]) - 1
+        seen.append(pictures)
+        if pictures > 1:
+            await asyncio.sleep(3)  # too slow with two pictures
+        return web.json_response({"choices": [{"message": {"content": json.dumps(answer)}}]})
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", chat)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            async with aiohttp.ClientSession() as session:
+                cfg = LlmConfig(True, "openai", str(server.make_url("")), "m", "en", "", 2, 0.6, 1)
+                rev = LlmReviewer(session, cfg)
+                assert (rev.frames, rev.image_width) == (2, 768)
+                verdict = await rev.review("Tor", "motion", [b"a", b"b"])
+                return rev, verdict
+        finally:
+            await server.close()
+
+    rev, verdict = asyncio.run(run())
+    assert seen == [2, 1] and verdict.error is None and verdict.alarm
+    assert rev.light and (rev.frames, rev.image_width) == (1, 512) and rev.last_error is None
+    builtin = LlmReviewer(None, LlmConfig(True, "openai", "http://x-alcedo-ai:8080", "alcedo-ai",
+                                          "en", "", 2, 0.6, 120))  # fmt: skip
+    assert builtin.timeout == 300

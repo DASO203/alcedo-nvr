@@ -7,6 +7,7 @@ somewhere else.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from dataclasses import asdict, dataclass
 import json
@@ -18,6 +19,7 @@ from typing import Any
 import aiohttp
 
 from .config import LlmConfig
+from .media import scale_jpeg
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -101,13 +103,32 @@ def parse_verdict(text: str) -> dict[str, Any]:
     }
 
 
+BUILTIN_MIN_TIMEOUT = 300  # s: Alcedo AI runs on the CPU of the Home Assistant machine
+QUEUE_LIMIT = 900  # s: a review that waited this long for its turn is given up
+IMAGE_WIDTH = 768
+LIGHT_WIDTH = 512  # light reviews: 1 picture, smaller - about a third of the work
+SLOW_SHARE = 0.5  # a review that needs half of the time limit switches to light reviews
+FAST_SHARE = 0.15  # ... and this many light reviews in a row this fast switch back
+FAST_STREAK = 10
+
+
 class LlmReviewer:
-    """Calls the configured local model."""
+    """Calls the configured local model.
+
+    One review at a time: a local model works on one request anyway, and the
+    time limit should count the work, not the wait behind other alarms. On a
+    slow computer (a review needs half of the time limit, or runs out of it)
+    the reviews become *light*: one smaller picture instead of several.
+    """
 
     def __init__(self, session: aiohttp.ClientSession, cfg: LlmConfig) -> None:
         self._session = session
         self._cfg = cfg
+        self._turn = asyncio.Lock()
         self.last_error: str | None = None
+        self.last_seconds: float | None = None
+        self.light = False
+        self._fast = 0  # light reviews in a row that were fast
         self.reviews = 0
         # what the AI server does right now (checked regularly, shown in the web UI):
         # checking | ready | loading | unreachable | model_missing
@@ -117,6 +138,44 @@ class LlmReviewer:
     @property
     def enabled(self) -> bool:
         return self._cfg.enabled and bool(self._cfg.url and self._cfg.model)
+
+    @property
+    def builtin(self) -> bool:
+        return self._cfg.model == "alcedo-ai" or "alcedo-ai" in self._cfg.url
+
+    @property
+    def timeout(self) -> int:
+        """Seconds one review may take (Alcedo AI: at least 5 minutes)."""
+        return max(self._cfg.timeout, BUILTIN_MIN_TIMEOUT) if self.builtin else self._cfg.timeout
+
+    @property
+    def frames(self) -> int:
+        """Pictures per review (light reviews: one)."""
+        return 1 if self.light else self._cfg.frames
+
+    @property
+    def image_width(self) -> int:
+        return LIGHT_WIDTH if self.light else IMAGE_WIDTH
+
+    def _pace(self, seconds: float, timed_out: bool) -> None:
+        """Switch light reviews on for a slow computer - and off again when it is fast."""
+        limit = self.timeout
+        if timed_out or seconds >= SLOW_SHARE * limit:
+            self._fast = 0
+            if not self.light:
+                self.light = True
+                _LOGGER.info(
+                    "AI review took %.0f s (limit %d s) - one smaller picture from now on",
+                    seconds,
+                    limit,
+                )
+        elif self.light and seconds < FAST_SHARE * limit:
+            self._fast += 1
+            if self._fast >= FAST_STREAK:
+                self.light, self._fast = False, 0
+                _LOGGER.info("AI reviews are fast again - back to %d pictures", self._cfg.frames)
+        else:
+            self._fast = 0
 
     async def probe(self) -> str:
         """Is the AI server up, and does it have the model? Updates state (never raises)."""
@@ -167,11 +226,47 @@ class LlmReviewer:
         return template.format(n=n, camera=camera, trigger=trigger, rules=self._cfg.prompt)
 
     async def review(self, camera: str, trigger: str, images: list[bytes]) -> Verdict:
-        """Review an alarm. Never raises - errors become a verdict with error set."""
+        """Review an alarm. Never raises - errors become a verdict with error set.
+
+        Reviews run one after the other; a review that runs out of time is
+        repeated once as a light review (one smaller picture).
+        """
+        try:
+            await asyncio.wait_for(self._turn.acquire(), QUEUE_LIMIT)
+        except TimeoutError:
+            return self._failed("TimeoutError", "the AI is busy with other alarms", 0.0)
+        try:
+            verdict = await self._review_once(camera, trigger, images)
+            timed_out = bool(verdict.error and verdict.error.startswith("TimeoutError"))
+            if timed_out:
+                light_before = self.light
+                self._pace(self.timeout, timed_out=True)
+                if not light_before and images:
+                    _LOGGER.info("AI review of %s ran out of time - trying a light review", camera)
+                    small = await scale_jpeg(images[0], LIGHT_WIDTH)
+                    verdict = await self._review_once(camera, trigger, [small])
+            return verdict
+        finally:
+            self._turn.release()
+
+    def _failed(self, kind: str, message: str, seconds: float) -> Verdict:
+        self.last_error = f"{kind}: {message}"[:200]
+        _LOGGER.warning("LLM review failed (%s) - alarm is kept", self.last_error)
+        return Verdict(
+            alarm=True,
+            confidence=0.0,
+            objects=[],
+            description="",
+            model=self._cfg.model,
+            seconds=round(seconds, 1),
+            error=self.last_error,
+        )
+
+    async def _review_once(self, camera: str, trigger: str, images: list[bytes]) -> Verdict:
         started = time.monotonic()
         prompt = self._prompt(camera, trigger, len(images))
         b64 = [base64.b64encode(img).decode() for img in images]
-        timeout = aiohttp.ClientTimeout(total=self._cfg.timeout)
+        timeout = aiohttp.ClientTimeout(total=self.timeout)
         try:
             if self._cfg.provider == "ollama":
                 payload = {
@@ -206,23 +301,17 @@ class LlmReviewer:
                 }
                 text = await self._openai(payload, timeout)
             data = parse_verdict(text)
+            seconds = time.monotonic() - started
             self.last_error = None
+            self.last_seconds = round(seconds, 1)
             self.reviews += 1
-            return Verdict(
-                model=self._cfg.model, seconds=round(time.monotonic() - started, 1), **data
-            )
+            self._pace(seconds, timed_out=False)
+            return Verdict(model=self._cfg.model, seconds=round(seconds, 1), **data)
+        except TimeoutError:
+            seconds = time.monotonic() - started
+            return self._failed("TimeoutError", f"no answer within {self.timeout} s", seconds)
         except Exception as err:
-            self.last_error = f"{type(err).__name__}: {err}"[:200]
-            _LOGGER.warning("LLM review failed (%s) - alarm is kept", self.last_error)
-            return Verdict(
-                alarm=True,
-                confidence=0.0,
-                objects=[],
-                description="",
-                model=self._cfg.model,
-                seconds=round(time.monotonic() - started, 1),
-                error=self.last_error,
-            )
+            return self._failed(type(err).__name__, str(err), time.monotonic() - started)
 
     async def _openai(self, payload: dict[str, Any], timeout: aiohttp.ClientTimeout) -> str:
         url = f"{self._cfg.url}/v1/chat/completions"

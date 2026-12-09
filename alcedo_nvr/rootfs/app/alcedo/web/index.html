@@ -531,7 +531,9 @@ function renderAiChip(llm) {
   const model = esc(llm.model || "");
   const [dot, text, tip] = !llm.enabled ? ["", "AI off", "Local AI review is switched off"]
     : llm.state === "ready" && llm.last_error ? ["warn", `AI ${model}`, `Last review failed: ${llm.last_error}`]
-    : llm.state === "ready" ? ["ok", `AI ${model}`, `Ready · ${llm.reviews} review(s) since the start`]
+    : llm.state === "ready" ? ["ok", `AI ${model}`, `Ready · ${llm.reviews} review(s) since the start`
+        + (llm.last_seconds ? ` · last one took ${Math.round(llm.last_seconds)} s` : "")
+        + (llm.light ? " · light reviews (1 smaller picture) - this computer is slow for AI" : "")]
     : llm.state === "loading" ? ["warn", "AI starting …", `${model}: ${llm.detail || "loading the model"}`]
     : llm.state === "model_missing" ? ["bad", "AI: model missing", llm.detail]
     : llm.state === "unreachable" ? ["bad", "AI not reachable", llm.detail]

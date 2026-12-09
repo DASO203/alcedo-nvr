@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.10 - 2026-12-09
+
+- **AI reviews on slower computers no longer run into the time limit**:
+  - Reviews now run one after the other, and the time limit counts only the review itself - not the wait behind other alarms (a local AI works on one request at a time anyway; several alarms at once used to time out while waiting).
+  - Alcedo AI always gets at least 5 minutes per review.
+  - If a review needs half of the time limit or runs out of it, Alcedo switches to *light reviews*: one smaller picture (512 px instead of 2 pictures at 768 px) - about a third of the work. A review that ran out of time is repeated at once as a light review, so the alarm still gets a verdict. After 10 fast light reviews in a row Alcedo goes back to the full review.
+  - The AI chip at the top shows how long the last review took and whether light reviews are on; a time-out now says "no answer within … s".
+
 ## 0.9.9 - 2026-12-08
 
 - **Cameras from Home Assistant without handing over logins in advance**: the Alcedo NVR integration (0.9.3) now offers Home Assistant cameras with name, kind and address only. When you pick one in *Add camera*, the integration hands it over with its login just then - if a camera's stream has no login, Home Assistant asks for it (Settings → Devices & services). Needs integration 0.9.3; older integrations keep working as before.

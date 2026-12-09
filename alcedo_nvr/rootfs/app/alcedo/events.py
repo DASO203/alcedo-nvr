@@ -307,7 +307,7 @@ class EventManager:
     async def _review(self, cam: CameraConfig, event: Event) -> None:
         """Take frames, store the snapshot and ask the LLM."""
         frames: list[bytes] = []
-        count = self._cfg.llm.frames if self._reviewer.enabled else 1
+        count = self._reviewer.frames if self._reviewer.enabled else 1
         for index in range(count):
             if index:
                 await asyncio.sleep(1.5)
@@ -324,7 +324,7 @@ class EventManager:
             await asyncio.to_thread(target.write_bytes, frames[0])
             event.snapshot = str(target)
         if self._reviewer.enabled and frames:
-            small = [await scale_jpeg(f) for f in frames]
+            small = [await scale_jpeg(f, self._reviewer.image_width) for f in frames]
             verdict = await self._reviewer.review(cam.name, ", ".join(sorted(event.labels)), small)
             event.verdict = verdict.as_dict()
             event.confirmed = self._reviewer.is_confirmed(verdict)
