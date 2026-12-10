@@ -786,9 +786,10 @@ def test_scaled_pictures_are_cached(monkeypatch):
 
     class Fake:
         scaled = main_mod.AlcedoApp.scaled
+        _scale = main_mod.AlcedoApp._scale
 
     app = Fake()
-    app._image_at, app._scaled = {"tor": 1.0}, {}
+    app._image_at, app._scaled, app._scaling = {"tor": 1.0}, {}, {}
 
     async def run():
         assert await app.scaled("tor", b"abcdefgh", 800) == b"abcd"
@@ -1009,3 +1010,77 @@ def test_scene_decides_bound_masks():
     assert [m.id for m in active_masks(masks, pos, "apply")] == ["z", "a"]
     assert [m.id for m in active_masks(masks, pos, "apply", {"z": False})] == ["a"]
     assert [m.id for m in active_masks(masks, None, "apply", {"z": True})] == ["z", "a"]
+
+
+def test_pillow_scale_and_mask():
+    """Tiles and masks without an ffmpeg process: fast on small machines, same result."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from alcedo import pictures
+
+    pic = Image.new("RGB", (1920, 1080), (200, 200, 200))
+    buf = BytesIO()
+    pic.save(buf, "JPEG")
+    data = buf.getvalue()
+    small = Image.open(BytesIO(pictures.scale(data, 800)))
+    assert small.size == (800, 450)
+    assert pictures.scale(data, 4000) == data  # never enlarged
+    masked = Image.open(BytesIO(pictures.black_out(data, [(0.0, 0.0, 0.5, 0.5)])))
+    assert masked.getpixel((10, 10))[0] < 20 and masked.getpixel((959, 539))[0] < 20
+    assert masked.getpixel((970, 550))[0] > 150  # outside of the zone
+    assert pictures.scale(b"not a jpeg", 800) is None  # ffmpeg takes over
+
+
+def test_dashboard_never_waits_for_a_new_tile(tmp_path, monkeypatch):
+    """While the copy of a new picture is made, the previous copy is answered at once."""
+    import asyncio
+
+    import alcedo.__main__ as main
+
+    async def slow(data, width):
+        await asyncio.sleep(5)
+        return b"new"
+
+    monkeypatch.setattr(main, "scale_jpeg", slow)
+    monkeypatch.setattr(main, "SCALE_WAIT", 0.1)
+
+    class Fake:
+        _scale = main.AlcedoApp._scale
+
+    app = Fake()
+    app._image_at, app._scaled, app._scaling = {"c": 2.0}, {("c", 800): (1.0, b"old")}, {}
+
+    async def run():
+        return await main.AlcedoApp.scaled(app, "c", b"pic", 800)
+
+    assert asyncio.run(run()) == b"old"
+
+
+def test_event_card_thumbnails(tmp_path):
+    """Event cards load a small copy, made once and kept next to the picture."""
+    import asyncio
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from aiohttp.test_utils import make_mocked_request
+    from PIL import Image
+
+    from alcedo.api import Api
+
+    pic = tmp_path / "e1.jpg"
+    buf = BytesIO()
+    Image.new("RGB", (1920, 1080), (90, 90, 90)).save(buf, "JPEG")
+    pic.write_bytes(buf.getvalue())
+    api = Api.__new__(Api)
+    api.app = SimpleNamespace(cfg=SimpleNamespace(storage_path=str(tmp_path)))
+
+    async def run():
+        req = make_mocked_request("GET", "/ui/events/e1/snapshot.jpg?thumb=1")
+        return await api._picture(req, str(pic))
+
+    resp = asyncio.run(run())
+    thumb = tmp_path / "e1.jpg.thumb.jpg"
+    assert thumb.is_file() and "immutable" in resp.headers["Cache-Control"]
+    assert Image.open(thumb).size[0] == 480

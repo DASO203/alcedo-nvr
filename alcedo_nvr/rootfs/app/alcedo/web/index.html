@@ -512,6 +512,8 @@ document.addEventListener("click", ev => {
 /* ================================================================== data */
 async function loadInfo() {
   INFO = await api("ui/info");
+  store.set("cams", INFO.cameras.map(c => ({ id: c.id, name: c.name, capture: c.capture, live: c.live,
+    fast_picture: c.fast_picture, today: c.today, masks_active: c.masks_active })));
   // Alcedo's own share of the disk (the limit applies to it), the whole disk as tooltip
   const st = INFO.storage, own = st.own_percent, used = st.used_percent;
   const level = own == null ? "" : own > st.max_percent ? "bad" : own > st.max_percent - 10 || used > 95 ? "warn" : "ok";
@@ -553,7 +555,7 @@ const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
 const snapUrl = (cam, raw = false, width = 0) => `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Date.now()}${raw ? "&raw=1" : ""}${width ? `&width=${width}` : ""}`;
 const TILE_WIDTH = 800;  // tiles load a smaller picture (much faster, also through ingress)
 const liveUrl = (cam, width = 1280) => `ui/cameras/${enc(cam.id)}/live.ws?width=${width}`;
-const eventThumb = e => e.snapshot_path ? `ui/events/${enc(e.id)}/snapshot.jpg` : (e.images || []).length ? `ui/events/${enc(e.id)}/images/1.jpg` : "";
+const eventThumb = e => e.snapshot_path ? `ui/events/${enc(e.id)}/snapshot.jpg?thumb=1` : (e.images || []).length ? `ui/events/${enc(e.id)}/images/1.jpg?thumb=1` : "";
 
 /* ================================================================== live grid */
 /* Live pictures come over a WebSocket (one JPEG per message): Home Assistant's
@@ -598,7 +600,7 @@ function tileHtml(c, live) {
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
   const isLive = live && c.live;
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}" data-mode="${isLive ? "live" : "still"}">
-    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : `data-snap${c.fast_picture ? " data-fast" : ""}`} src="${LAST_PIC[c.id] || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
+    <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : `data-snap${c.fast_picture ? " data-fast" : ""}`} src="${LAST_PIC[c.id] || store.get("pic." + c.id, "") || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
@@ -626,7 +628,7 @@ async function swapSnap(img, url) {
     img.src = obj;
     img._snapBlob = obj; img.style.opacity = 1;
     const cam = img.closest(".tile")?.dataset.cam;
-    if (cam) LAST_PIC[cam] = obj;
+    if (cam) { LAST_PIC[cam] = obj; keepPreview(cam, pre); }
     if (old) setTimeout(() => URL.revokeObjectURL(old), 30000);  // a new tile may still load it
   } catch { /* keep the current picture */ } finally { img._swapping = false; }
 }
@@ -634,6 +636,19 @@ function refreshSnaps(root) {
   $$("img[data-snap]", root).forEach(img => swapSnap(img, snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH)));
 }
 const LAST_PIC = {};  // camera id -> last still picture: rebuilt tiles never start black
+/* A small copy of each tile picture stays in the browser (about 15 kB per camera):
+   opening Alcedo shows pictures at once, before the server or a camera answered. */
+const PREVIEW_AT = {};
+function keepPreview(cam, pic) {
+  if (Date.now() - (PREVIEW_AT[cam] || 0) < 60000 || !pic.naturalWidth) return;
+  PREVIEW_AT[cam] = Date.now();
+  try {
+    const w = Math.min(360, pic.naturalWidth), h = Math.round(pic.naturalHeight * w / pic.naturalWidth);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    cv.getContext("2d").drawImage(pic, 0, 0, w, h);
+    store.set("pic." + cam, cv.toDataURL("image/jpeg", 0.6));
+  } catch { /* storage full or not allowed: no preview */ }
+}
 /* Update a tile in place (badges, counters, alarm frame) - the picture and the
    live stream stay untouched. Rebuilding tiles on every event made them flash. */
 function updateTile(tile, c) {
@@ -658,9 +673,11 @@ function renderLive() {
     grid.innerHTML = cams.map(c => tileHtml(c, LIVE)).join("") || `<div class="glass empty" style="grid-column:1/-1"><img src="logo.png" alt="">
       <b style="font-size:18px">Welcome to Alcedo</b><span class="muted">Add your first camera – Alcedo recognises type and stream by itself, or takes it over from Home Assistant.</span>
       <button class="btn primary" data-action="add-camera">${icon("plus")}Add your first camera</button></div>`;
-    $$(".tile", grid).forEach(t => { t.onclick = ev => { if (ARRANGE) return; cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); }; });
+    $$(".tile", grid).forEach(t => { t.onclick = ev => { if (ARRANGE || !INFO) return; cameraView(INFO.cameras.find(c => c.id === t.dataset.cam)); }; });
     startLive(grid);
     grid._snapAt = Date.now();
+    // tiles showing the browser's preview: the current picture right away
+    $$("img[data-snap]", grid).forEach(img => { if (img.src.startsWith("data:")) swapSnap(img, snapUrl({ id: img.closest(".tile").dataset.cam }, false, TILE_WIDTH)); });
     // the first pictures may come from the cache: fetch the refreshed ones shortly after
     setTimeout(() => refreshSnaps(grid), 3000);
   } else {
@@ -789,7 +806,7 @@ function evCard(e) {
   const s = stateOf(e), thumb = eventThumb(e), v = e.verdict;
   const media = e.clip_path ? "🎬" : (e.images || []).length ? `🖼️ ${e.images.length}` : "";
   return `<article class="glass ev" data-event="${esc(e.id)}">
-    <div class="pic">${thumb ? `<img loading="lazy" src="${thumb}" alt="">` : ""}<div class="badges"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
+    <div class="pic">${thumb ? `<img loading="lazy" decoding="async" src="${thumb}" alt="">` : ""}<div class="badges"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
     <div class="body"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(camName(e.camera))}</b><span class="faint small">${when(e.start)}</span></div>
       <div class="desc">${v ? esc(v.description) : esc((e.labels || []).map(l => LABELS[l] || l).join(", "))}</div></div></article>`;
 }
@@ -1697,6 +1714,14 @@ document.addEventListener("visibilitychange", () => {
   $("#live-grid").dataset.sig = "";
   if (!$("#layer").children.length) refresh();
 });
+(() => {
+  const cams = store.get("cams", null);
+  if (!INFO && Array.isArray(cams) && cams.length) {
+    try { INFO = { cameras: cams.map(c => ({ ...c, today: c.today || { events: 0, confirmed: 0 } })) }; renderLive(); }
+    catch { /* drawn properly by refresh() */ }
+    INFO = null;
+  }
+})();
 refresh();
 setInterval(() => { if (!$("#layer").children.length && !document.hidden && !$(".wall")) refresh(); }, 10000);
 // cameras with a cheap HTTP picture (Reolink, INSTAR): a new still every 3 s, nearly live

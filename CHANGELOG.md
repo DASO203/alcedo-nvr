@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.12 - 2026-12-10
+
+- **Dashboard pictures at once - on every machine**:
+  - **Pictures survive a restart**: Alcedo keeps the last picture of every camera on disk (at most once a minute per camera). After a restart or an update the dashboard shows pictures immediately instead of waiting for every camera; a picture older than an hour waits up to 3 seconds for a new one, then the kept one is shown.
+  - **The browser remembers too**: a small copy of each tile picture (about 15 kB per camera) and the camera list stay in the browser. Opening Alcedo draws the tiles with these pictures right away - before the app or a camera answered - and swaps in the current pictures as they arrive.
+  - **Scaling and privacy zones without ffmpeg**: tiles, AI pictures and privacy zones on pictures are now made inside the app (Pillow, which decodes a JPEG directly at a fraction of its size) instead of starting an ffmpeg process per picture - from about a second to a few milliseconds on small machines. ffmpeg remains the fallback.
+  - **A tile never waits for its new copy**: while the copy of a new picture is made, the previous one is answered (at most 1 s wait).
+  - **Event cards load small pictures**: the cards below the cameras loaded every alarm picture in full size (several MB for 12 cards), which held up the camera pictures. They now get a 480 px copy, made once, kept next to the picture (removed with the event) and cached by the browser.
+  - The web UI is sent compressed (about 140 kB -> 30 kB) - faster through Home Assistant and on mobile.
+
 ## 0.9.11 - 2026-12-09
 
 - **Recordings come first, the AI takes what is left**: on smaller machines the local AI used every processor core at the same priority as the recordings. During an alarm both ran at once - the AI ran out of time and the recordings lost frames (blurred, broken blocks). Alcedo AI 0.3.0 now runs at a lower priority and keeps one core free; Alcedo NVR sends it smaller pictures (640 px, light reviews 448 px).

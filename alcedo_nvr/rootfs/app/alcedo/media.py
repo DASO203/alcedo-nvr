@@ -18,6 +18,8 @@ from pathlib import Path
 import re
 import time
 
+from . import pictures
+
 _LOGGER = logging.getLogger(__name__)
 
 SEGMENT_FORMAT = "%Y%m%dT%H%M%SZ"
@@ -364,7 +366,10 @@ async def grab_frame(url: str, timeout: float = 40) -> bytes:
 
 
 async def scale_jpeg(data: bytes, width: int = 768) -> bytes:
-    """Downscale a JPEG (smaller input = much faster local LLM)."""
+    """Downscale a JPEG (tiles, AI pictures). Pillow in a thread, ffmpeg as fallback."""
+    small = await asyncio.to_thread(pictures.scale, data, width)
+    if small:
+        return small
     args = [
         FFMPEG,
         "-hide_banner",

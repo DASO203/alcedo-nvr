@@ -16,6 +16,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import pictures
 from .media import FFMPEG
 
 
@@ -112,10 +113,14 @@ def drawbox_filter(masks: tuple[Mask, ...]) -> str:
 
 
 async def mask_jpeg(data: bytes, masks: tuple[Mask, ...], timeout: float = 10) -> bytes:
-    """Black out the masks in a JPEG picture (via ffmpeg)."""
+    """Black out the masks in a JPEG picture (Pillow in a thread, ffmpeg as fallback)."""
     chain = drawbox_filter(masks)
     if not chain:
         return data
+    rects = [r for m in masks for r in m.rects]
+    done = await asyncio.to_thread(pictures.black_out, data, rects)
+    if done:
+        return done
     proc = await asyncio.create_subprocess_exec(
         FFMPEG,
         "-hide_banner",

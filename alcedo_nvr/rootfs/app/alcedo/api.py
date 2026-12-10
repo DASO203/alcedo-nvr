@@ -25,11 +25,13 @@ from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
 from .scene import has_scene, take_scene
 from .sources import instar_label
+from .storage import THUMB_SUFFIX
 
 if TYPE_CHECKING:
     from .__main__ import AlcedoApp
 
 _LOGGER = logging.getLogger(__name__)
+THUMB_WIDTH = 480  # px: event cards
 INGRESS_PROXY = "172.30.32.2"  # Supervisor ingress proxy
 WEB_DIR = Path(__file__).parent / "web"
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -52,6 +54,7 @@ class Api:
         self._runners: list[web.AppRunner] = []
         self._probe_lock = asyncio.Lock()
         self._ptz_caps: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._index: bytes | None = None  # the web UI, read once
         # connection to the Home Assistant integration (for the UI and self-healing)
         self.last_api_ok = 0.0  # last request with the right API key
         self.last_reject = 0.0  # last request with a wrong / missing API key
@@ -210,12 +213,16 @@ class Api:
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         # no-cache: after an update the browser must not keep showing the old UI
-        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-        return web.Response(
-            text=html.replace("__ALCEDO_VERSION__", __version__),
+        if self._index is None:
+            html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+            self._index = html.replace("__ALCEDO_VERSION__", __version__).encode()
+        resp = web.Response(
+            body=self._index,
             content_type="text/html",
             headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
         )
+        resp.enable_compression()  # ~140 kB -> ~30 kB: faster through ingress / mobile
+        return resp
 
     async def logo(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(WEB_DIR / "logo.png", headers={"Cache-Control": "max-age=86400"})
@@ -604,8 +611,25 @@ class Api:
             raise web.HTTPNotFound()
         return web.FileResponse(file, headers={"Content-Type": content_type})
 
+    async def _picture(self, request: web.Request, path: str | None) -> web.StreamResponse:
+        """An event picture - ``?thumb=1``: a small copy (event cards), made once and kept."""
+        if request.query.get("thumb") != "1" or not path:
+            return self._file(path, "image/jpeg")
+        thumb = f"{path}{THUMB_SUFFIX}"
+        if not await asyncio.to_thread(Path(thumb).is_file):
+            self._file(path, "image/jpeg")  # checks that the picture exists in the storage
+            data = await asyncio.to_thread(Path(path).read_bytes)
+            small = await scale_jpeg(data, THUMB_WIDTH)
+            tmp = Path(f"{thumb}.tmp")
+            await asyncio.to_thread(tmp.write_bytes, small)
+            await asyncio.to_thread(tmp.replace, thumb)
+        resp = self._file(thumb, "image/jpeg")
+        # an event picture never changes: the browser keeps it (cards appear at once)
+        resp.headers["Cache-Control"] = "private, max-age=604800, immutable"
+        return resp
+
     async def event_snapshot(self, request: web.Request) -> web.StreamResponse:
-        return self._file((await self._event(request)).get("snapshot_path"), "image/jpeg")
+        return await self._picture(request, (await self._event(request)).get("snapshot_path"))
 
     async def event_clip(self, request: web.Request) -> web.StreamResponse:
         return self._file((await self._event(request)).get("clip_path"), "video/mp4")
@@ -619,7 +643,7 @@ class Api:
             raise web.HTTPNotFound() from None
         if not 1 <= index <= len(images):
             raise web.HTTPNotFound()
-        return self._file(images[index - 1], "image/jpeg")
+        return await self._picture(request, images[index - 1])
 
     async def camera_snapshot(self, request: web.Request) -> web.Response:
         cam = self._camera(request)

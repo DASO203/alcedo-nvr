@@ -1,3 +1,4 @@
 aiohttp==3.12.15
 numpy==2.3.3
+pillow==11.3.0
 asyncssh==2.21.0

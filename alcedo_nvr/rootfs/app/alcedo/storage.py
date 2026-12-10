@@ -26,6 +26,7 @@ from .events import MAX_EVENT_SECONDS, EventStore
 from .media import Segment, list_segments
 
 _LOGGER = logging.getLogger(__name__)
+THUMB_SUFFIX = ".thumb.jpg"  # small copies of event pictures (event cards)
 INTERVAL = 300
 MIN_FREE = 2 * 1024**3  # bytes: below this the disk is about to run full
 EVENTS_PER_RUN = 20  # disk pressure removes at most this many events per run (5 min)
@@ -188,5 +189,6 @@ class Retention:
         for path in paths:
             if path:
                 await asyncio.to_thread(Path(path).unlink, True)
+                await asyncio.to_thread(Path(f"{path}{THUMB_SUFFIX}").unlink, True)
         await self._store.delete(event["id"])
         self.deleted_events += 1

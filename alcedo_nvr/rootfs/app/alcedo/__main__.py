@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import datetime
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -53,7 +54,11 @@ _LOGGER = logging.getLogger("alcedo")
 DATA = Path("/data")
 SNAPSHOT_FRESH = 10  # s: RTSP and Ring pictures are refreshed after this (Ring: every 10 s)
 SNAPSHOT_FRESH_HTTP = 3  # s: cameras with a fast HTTP snapshot (Reolink, INSTAR, snapshot_url)
-SNAPSHOT_MAX_AGE = 3600  # s: the dashboard shows an older picture at once, a new one follows
+SNAPSHOT_MAX_AGE = 3600  # s: older pictures: wait up to SNAPSHOT_WAIT for a new one first
+SNAPSHOT_WAIT = 3  # s
+PICTURES = DATA / "pictures"  # last picture per camera: the dashboard has it after a restart
+PICTURE_SAVE_EVERY = 60  # s: at most this often per camera (spares the disk)
+SCALE_WAIT = 1.0  # s: a tile waits this long for its new copy, else gets the previous one
 SCALED_MIN, SCALED_MAX = 160, 1920  # px: allowed widths of scaled dashboard pictures
 TILE_WIDTH = 800  # px: the web UI's tiles (prepared in advance, see _take_snapshot)
 
@@ -141,6 +146,8 @@ class AlcedoApp:
         self.last_images: dict[str, bytes] = images.setdefault("images", {})
         self._image_at: dict[str, float] = images.setdefault("at", {})  # when it was taken
         self._scaled: dict[tuple[str, int], tuple[float, bytes]] = images.setdefault("scaled", {})
+        self._saved_at: dict[str, float] = images.setdefault("saved", {})
+        self._scaling: dict[tuple[str, int], asyncio.Task[bytes]] = {}
         self.ha_cameras = HaCameras(self.session)  # Ring snapshots from Home Assistant
         self._warm: asyncio.Task | None = None
         self._grabs: dict[str, asyncio.Task[bytes]] = {}  # running RTSP frame grabs
@@ -163,11 +170,16 @@ class AlcedoApp:
             return await asyncio.shield(self._grab(cam))
         age = time.time() - self._image_at.get(cam.id, 0)
         limit = SNAPSHOT_FRESH_HTTP if self._http_snapshot(cam) else SNAPSHOT_FRESH
-        if cam.id in self.last_images and (age < SNAPSHOT_MAX_AGE or cam.battery_saving):
-            if age > limit:
-                self._grab(cam)
+        if cam.id not in self.last_images:
+            return await asyncio.shield(self._grab(cam))
+        if age <= limit:
             return self.last_images[cam.id]
-        return await asyncio.shield(self._grab(cam))
+        task = self._grab(cam)
+        if age > SNAPSHOT_MAX_AGE and not cam.battery_saving:
+            # an old picture (e.g. kept over a restart): a new one is worth a short wait
+            with contextlib.suppress(Exception):
+                return await asyncio.wait_for(asyncio.shield(task), SNAPSHOT_WAIT)
+        return self.last_images[cam.id]
 
     async def event_snapshot(self, cam: CameraConfig) -> bytes:
         """Pictures for events and the AI review: always taken now."""
@@ -202,6 +214,9 @@ class AlcedoApp:
             data = await mask_jpeg(data, masks)
         self.last_images[cam.id] = data
         self._image_at[cam.id] = time.time()
+        if time.time() - self._saved_at.get(cam.id, 0) > PICTURE_SAVE_EVERY:
+            self._saved_at[cam.id] = time.time()
+            await asyncio.to_thread(self._save_picture, cam, data)
         # prepare the dashboard tile now: opening Alcedo then gets it without waiting
         task = asyncio.create_task(self.scaled(cam.id, data, TILE_WIDTH), name=f"tile-{cam.id}")
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -225,15 +240,65 @@ class AlcedoApp:
                 raise LookupError(f"Ring: no picture until the next event ({err})") from err
         return await grab_frame(cam.main_url)
 
+    @staticmethod
+    def _picture_file(cam: CameraConfig) -> Path:
+        """Kept picture of a camera - named after its privacy zones: after a
+        change of the zones an old picture (masked differently) is never shown."""
+        zones = json.dumps([[m.id, m.rects, m.view] for m in cam.masks], sort_keys=True)
+        return PICTURES / cam.id / f"{hashlib.sha1(zones.encode()).hexdigest()[:10]}.jpg"
+
+    def _save_picture(self, cam: CameraConfig, data: bytes) -> None:
+        path = self._picture_file(cam)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+            for old in path.parent.glob("*.jpg"):
+                if old != path:
+                    old.unlink(missing_ok=True)
+        except OSError as err:
+            _LOGGER.debug("Picture of %s not kept: %s", cam.name, err)
+
+    def _load_pictures(self) -> None:
+        """After a restart: the dashboard shows the last pictures at once."""
+        for cam in self.cfg.cameras:
+            if cam.id in self.last_images:
+                continue
+            path = self._picture_file(cam)
+            try:
+                self.last_images[cam.id] = path.read_bytes()
+                self._image_at[cam.id] = self._saved_at[cam.id] = path.stat().st_mtime
+            except OSError:
+                continue
+
     async def scaled(self, cam_id: str, data: bytes, width: int) -> bytes:
-        """Smaller copy of a picture for the dashboard tiles (cached per picture)."""
+        """Smaller copy of a picture for the dashboard tiles (cached per picture).
+
+        A tile never waits long: while the copy of a new picture is made, the
+        previous copy is answered (the next refresh gets the new one).
+        """
         width = max(SCALED_MIN, min(SCALED_MAX, width))
+        key = (cam_id, width)
         taken = self._image_at.get(cam_id, 0)
-        hit = self._scaled.get((cam_id, width))
+        hit = self._scaled.get(key)
         if hit is not None and hit[0] == taken:
             return hit[1]
-        small = await scale_jpeg(data, width)
-        self._scaled[(cam_id, width)] = (taken, small)
+        task = self._scaling.get(key)
+        if task is None or task.done():
+            task = asyncio.create_task(self._scale(key, data, taken), name=f"scale-{cam_id}")
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            self._scaling[key] = task
+        if hit is None:
+            return await asyncio.shield(task)
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), SCALE_WAIT)
+        except Exception:
+            return hit[1]
+
+    async def _scale(self, key: tuple[str, int], data: bytes, taken: float) -> bytes:
+        small = await scale_jpeg(data, key[1])
+        self._scaled[key] = (taken, small)
         return small
 
     async def _warm_up(self) -> None:
@@ -446,6 +511,7 @@ class AlcedoApp:
 
     async def start(self) -> None:
         Path(self.cfg.storage_path).mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(self._load_pictures)
         if not self.api.running:
             await self.api.start()
         for cam in self.cfg.cameras:
