@@ -29,6 +29,7 @@ EDITABLE: dict[str, tuple[str, Any]] = {
     "export_local": ("bool", None),
     "export_local_path": ("path", None),
     "export_remote": ("bool", None),
+    "export_delete_local": ("bool", None),
     "remote_protocol": ("enum", ("sftp", "ftps", "ftp", "webdav")),
     "remote_host": ("str", 255),
     "remote_port": ("int", (1, 65535)),

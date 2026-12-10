@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.13 - 2026-12-10
+
+- **Keep alarms only at the export target** (Storage & export, new switch; off by default): once all videos and pictures of an alarm arrived at *every* export target - the export folder, the server (SFTP / FTPS / FTP / WebDAV) and pCloud (uploaded by the Alcedo NVR integration 0.9.4, which reports each finished upload) - Alcedo deletes its local copies. A small picture for the event list stays. Nothing is deleted while an upload failed or is still running.
+- **Every alarm stays watchable**: alarms whose media is at an export target are no longer removed by the retention time - only their local files are. They stay in the event list and the timeline and are **played from the export target**: from the export folder, from the server (seeking in videos included) or from pCloud (through the integration, which asks pCloud for a temporary link - it never reaches the browser). Marked with ☁️.
+- **Older alarms come back**: Alcedo looks at the export targets every 6 hours (and on *Find older alarms at the export target*): alarms it had deleted already return to the event list, recognised by their file names, and are played from there.
+- The storage settings show what the integration uploads to pCloud, and point out the double copy when the export folder is used next to pCloud uploads.
+
 ## 0.9.12 - 2026-12-10
 
 - **Dashboard pictures at once - on every machine**:

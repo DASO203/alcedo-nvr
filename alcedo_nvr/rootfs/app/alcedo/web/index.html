@@ -804,7 +804,7 @@ function liveWall() {
 /* ================================================================== events */
 function evCard(e) {
   const s = stateOf(e), thumb = eventThumb(e), v = e.verdict;
-  const media = e.clip_path ? "🎬" : (e.images || []).length ? `🖼️ ${e.images.length}` : "";
+  const media = (e.pruned ? "☁️ " : "") + (e.clip_path ? "🎬" : (e.images || []).length ? `🖼️ ${e.images.length}` : "");
   return `<article class="glass ev" data-event="${esc(e.id)}">
     <div class="pic">${thumb ? `<img loading="lazy" decoding="async" src="${thumb}" alt="">` : ""}<div class="badges"><span class="state ${s}">${STATE_TEXT[s]}</span>${media ? `<span class="badge">${media}</span>` : ""}</div></div>
     <div class="body"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(camName(e.camera))}</b><span class="faint small">${when(e.start)}</span></div>
@@ -829,6 +829,7 @@ async function openEvent(id) {
       ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
       <div class="pills" style="align-items:center"><span class="state ${s}">${STATE_TEXT[s]}</span>${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
       ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Confidence ${Math.round(v.confidence * 100)} % · reviewed in ${v.seconds} s</div></div>` : ""}
+      ${e.pruned ? `<div class="faint small">☁️ Kept at the export target (${esc(Object.keys(e.archive || {}).map(t => ({ local: "folder", pcloud: "pCloud" })[t] || t.toUpperCase()).join(", ") || "export")}) – played from there${e.imported ? " · found there later" : ""}.</div>` : ""}
     </div>`, true);
   $$("[data-img]", sheet).forEach(img => { img.onclick = () => { const big = $("#ev-big", sheet); if (big) big.src = img.src; else window.open(img.src, "_blank"); }; });
 }
@@ -923,7 +924,14 @@ async function storageSettings() {
         <div data-when-sftp>${field("remote_host_key", "Host key (optional)", 'autocomplete="off" placeholder="ssh-ed25519 AAAA…"', "Pins the server's key. Empty: trusted on the first connection.")}</div>
         <div class="glass list" data-when-tls style="margin-top:10px">${toggle("remote_tls_verify", "Check the server certificate", "Switch off only for a NAS with a self-signed certificate in your own network.")}</div>
       </div>
-      <button class="btn" id="st-test" style="margin-top:10px">Test export</button>
+      <div class="glass list" style="margin-top:10px">
+        ${toggle("export_delete_local", "Keep alarms only at the export target", "Deletes an alarm's local videos and pictures once they arrived at every export target – the folder, the server and pCloud (via the Alcedo NVR integration). The alarm stays in the list and is played from there. A small picture stays here.")}
+      </div>
+      <div class="faint small" id="st-archive" style="margin-top:6px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn" id="st-test">Test export</button>
+        <button class="btn" id="st-import" title="Alarms Alcedo deleted already come back into the event list – played from the export target">Find older alarms at the export target</button>
+      </div>
       <div id="st-result"></div></div>`;
   const inputs = $$("[data-k]", body), save = $("#st-save", sheet);
   const value = el => el.type === "checkbox" ? el.checked : el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
@@ -954,6 +962,24 @@ async function storageSettings() {
     sync();
   };
   sync();
+  const archiveLine = a => {
+    const pc = { confirmed: "confirmed alarms", all: "all alarms" }[a.pcloud];
+    const when = a.last_import ? new Date(a.last_import * 1000).toLocaleString() : "not yet";
+    $("#st-archive", body).innerHTML = `pCloud (Alcedo NVR integration): ${pc ? `uploads ${pc}` : "off"} · older alarms looked for: ${when}`
+      + (a.imported ? ` · ${a.imported} found` : "") + (a.last_import_error ? ` · <span class="bad">${esc(a.last_import_error)}</span>` : "")
+      + (o.export_local && a.pcloud !== "off" ? `<br>Tip: with pCloud uploads by the integration, the copy in the export folder is a second copy on this disk – switch "Copy to a folder" off, or let pCloud Sync delete it after its upload.` : "");
+  };
+  api("ui/archive").then(archiveLine).catch(() => {});
+  $("#st-import", body).onclick = async ev => {
+    const btn = ev.currentTarget, box = $("#st-result", body);
+    btn.disabled = true; box.innerHTML = `<div class="muted small" style="margin-top:8px">Looking at the export targets …</div>`;
+    try {
+      const r = await api("ui/archive/import", { method: "POST" });
+      box.innerHTML = `<div class="note ${r.error ? "bad" : ""} small" style="margin-top:8px">${r.error ? esc(r.error) : r.added ? `${r.added} older alarm(s) found – they are in the event list now.` : "No other alarms found at the export targets."}</div>`;
+      api("ui/archive").then(archiveLine).catch(() => {});
+    } catch (err) { box.innerHTML = `<div class="note bad small" style="margin-top:8px">${esc(err.message)}</div>`; }
+    btn.disabled = false;
+  };
   $("#st-test", body).onclick = async ev => {
     const btn = ev.currentTarget, box = $("#st-result", body);
     btn.disabled = true; box.innerHTML = `<div class="muted small" style="margin-top:8px">Testing …</div>`;

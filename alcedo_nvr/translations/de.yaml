@@ -62,6 +62,9 @@ configuration:
     name: Export-Ordner
   export_remote:
     name: Export per SFTP / FTPS / FTP
+  export_delete_local:
+    name: Alarme nur am Exportziel behalten
+    description: Löscht die lokalen Videos und Bilder eines Alarms, sobald sie an jedem Exportziel angekommen sind (Ordner, Server, pCloud). Der Alarm bleibt in der Liste und wird vom Exportziel abgespielt.
   remote_protocol:
     name: Protokoll
     description: sftp (empfohlen), webdav (z. B. Nextcloud, Synology, QNAP), ftps (verschlüsselt) oder ftp (unverschlüsselt, nur im lokalen Netz).

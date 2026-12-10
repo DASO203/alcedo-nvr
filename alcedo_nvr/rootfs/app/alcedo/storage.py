@@ -20,13 +20,14 @@ import os
 from pathlib import Path
 import shutil
 import time
+from typing import Any
 
+from .archive import THUMB_SUFFIX
 from .config import AppConfig
 from .events import MAX_EVENT_SECONDS, EventStore
 from .media import Segment, list_segments
 
 _LOGGER = logging.getLogger(__name__)
-THUMB_SUFFIX = ".thumb.jpg"  # small copies of event pictures (event cards)
 INTERVAL = 300
 MIN_FREE = 2 * 1024**3  # bytes: below this the disk is about to run full
 EVENTS_PER_RUN = 20  # disk pressure removes at most this many events per run (5 min)
@@ -73,6 +74,7 @@ class Retention:
         self.last_run: float | None = None
         self.deleted_segments = 0
         self.deleted_events = 0
+        self.archive: Any = None  # Archive: alarms kept at the export target stay listed
         self.own_bytes: int | None = None  # Alcedo's data (shown in the web UI)
         self.disk_total: int | None = None
 
@@ -185,6 +187,10 @@ class Retention:
         return freed
 
     async def _delete_event(self, event: dict) -> None:
+        if self.archive is not None and await self.archive.retire(event):
+            # the media is at an export target: only the local files go, the alarm stays
+            self.deleted_events += 1
+            return
         paths = [event.get("clip_path"), event.get("snapshot_path"), *event.get("images", [])]
         for path in paths:
             if path:

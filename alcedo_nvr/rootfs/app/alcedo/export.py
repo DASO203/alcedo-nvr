@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import AsyncIterator
 import contextlib
 import ftplib
 import logging
@@ -26,6 +27,83 @@ from .config import ExportConfig
 _LOGGER = logging.getLogger(__name__)
 KNOWN_HOSTS = Path("/data/sftp_known_hosts")
 LOGIN_HINT = "check user name and password"
+
+
+def ftp_login(cfg: ExportConfig) -> ftplib.FTP:
+    """Connected and logged in FTP / FTPS session (blocking; caller closes it)."""
+    if cfg.protocol == "ftps":
+        context = ssl.create_default_context()
+        if not cfg.tls_verify:  # NAS with a self-signed certificate (user choice)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        ftp: ftplib.FTP = ftplib.FTP_TLS(  # noqa: S321 - user choice, encrypted
+            context=context, timeout=30
+        )
+    else:
+        ftp = ftplib.FTP(timeout=30)  # noqa: S321 - plain FTP only if the user selects it
+    ftp.connect(cfg.host, cfg.port or 21)
+    ftp.login(cfg.username, cfg.password)
+    if isinstance(ftp, ftplib.FTP_TLS):
+        ftp.prot_p()  # encrypt the data channel too
+    return ftp
+
+
+@contextlib.asynccontextmanager
+async def sftp_client(cfg: ExportConfig) -> AsyncIterator[Any]:
+    """SFTP session with the pinned / remembered host key (trust on first use)."""
+    import asyncssh
+
+    host_id = cfg.host if (cfg.port or 22) == 22 else f"[{cfg.host}]:{cfg.port}"
+    if cfg.host_key:
+        known: object = asyncssh.import_known_hosts(f"{host_id} {cfg.host_key.strip()}\n")
+    elif KNOWN_HOSTS.exists():
+        known = str(KNOWN_HOSTS)
+    else:
+        known = None  # trust on first use, see below
+    async with asyncssh.connect(
+        cfg.host,
+        port=cfg.port or 22,
+        username=cfg.username,
+        password=cfg.password,
+        known_hosts=known,
+        connect_timeout=20,
+    ) as conn:
+        if known is None:
+            key = conn.get_server_host_key()
+            line = f"{host_id} {key.export_public_key().decode().strip()}\n"
+            await asyncio.to_thread(KNOWN_HOSTS.write_text, line, "utf-8")
+            _LOGGER.warning(
+                "SFTP: first connection to %s - host key %s stored (trust on first use). "
+                "Set remote_host_key to pin it explicitly.",
+                cfg.host,
+                key.get_fingerprint(),
+            )
+        async with conn.start_sftp_client() as sftp:
+            yield sftp
+
+
+def webdav_headers(cfg: ExportConfig) -> dict[str, str]:
+    if not cfg.username:
+        return {}
+    # Basic auth (over HTTPS), built here: works with every aiohttp
+    token = base64.b64encode(f"{cfg.username}:{cfg.password}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def webdav_base(cfg: ExportConfig) -> str:
+    """Server address: a full URL (Nextcloud: .../remote.php/dav/files/<user>) or a host."""
+    host = cfg.host.strip().rstrip("/")
+    if host.startswith(("http://", "https://")):
+        return host
+    port = cfg.port if cfg.port not in (0, 21, 22) else 443
+    scheme = "http" if port in (80, 5005, 8080) else "https"
+    default = 443 if scheme == "https" else 80
+    return f"{scheme}://{host}" + (f":{port}" if port != default else "")
+
+
+def webdav_folder_url(cfg: ExportConfig) -> str:
+    folder = remote_dir(cfg.path)
+    return webdav_base(cfg) + "".join("/" + quote(p) for p in folder.split("/") if p)
 
 
 def remote_dir(base: str) -> str:
@@ -100,14 +178,7 @@ class Exporter:
             await asyncio.to_thread(self._ftp, files, folder)
 
     def webdav_base(self) -> str:
-        """Server address: a full URL (Nextcloud: .../remote.php/dav/files/<user>) or a host."""
-        host = self._cfg.host.strip().rstrip("/")
-        if host.startswith(("http://", "https://")):
-            return host
-        port = self._cfg.port if self._cfg.port not in (0, 21, 22) else 443
-        scheme = "http" if port in (80, 5005, 8080) else "https"
-        default = 443 if scheme == "https" else 80
-        return f"{scheme}://{host}" + (f":{port}" if port != default else "")
+        return webdav_base(self._cfg)
 
     async def _webdav(self, files: list[Path], folder: str) -> None:
         """WebDAV: create the folder (MKCOL, step by step) and upload (PUT)."""
@@ -115,10 +186,7 @@ class Exporter:
 
         cfg = self._cfg
         base = self.webdav_base()
-        headers = {}
-        if cfg.username:  # Basic auth (over HTTPS), built here: works with every aiohttp
-            token = base64.b64encode(f"{cfg.username}:{cfg.password}".encode()).decode()
-            headers["Authorization"] = f"Basic {token}"
+        headers = webdav_headers(cfg)
         ssl_opt: Any = None if cfg.tls_verify else False
         timeout = aiohttp.ClientTimeout(total=600, connect=15)
         async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
@@ -165,22 +233,7 @@ class Exporter:
             part.replace(target / file.name)  # atomic: watchers never see half files
 
     def _ftp(self, files: list[Path], folder: str) -> None:
-        cfg = self._cfg
-        if cfg.protocol == "ftps":
-            context = ssl.create_default_context()
-            if not cfg.tls_verify:  # NAS with a self-signed certificate (user choice)
-                context.check_hostname = False
-                context.verify_mode = ssl.CERT_NONE
-            ftp: ftplib.FTP = ftplib.FTP_TLS(  # noqa: S321 - user choice, encrypted
-                context=context, timeout=30
-            )
-        else:
-            ftp = ftplib.FTP(timeout=30)  # noqa: S321 - plain FTP only if the user selects it
-        with ftp:
-            ftp.connect(cfg.host, cfg.port or 21)
-            ftp.login(cfg.username, cfg.password)
-            if isinstance(ftp, ftplib.FTP_TLS):
-                ftp.prot_p()  # encrypt the data channel too
+        with ftp_login(self._cfg) as ftp:
             current = ""
             for part in folder.strip("/").split("/"):
                 current = f"{current}/{part}"
@@ -191,35 +244,7 @@ class Exporter:
                     ftp.storbinary(f"STOR {current}/{file.name}", handle)
 
     async def _sftp(self, files: list[Path], folder: str) -> None:
-        import asyncssh
-
-        cfg = self._cfg
-        host_id = cfg.host if (cfg.port or 22) == 22 else f"[{cfg.host}]:{cfg.port}"
-        if cfg.host_key:
-            known: object = asyncssh.import_known_hosts(f"{host_id} {cfg.host_key.strip()}\n")
-        elif KNOWN_HOSTS.exists():
-            known = str(KNOWN_HOSTS)
-        else:
-            known = None  # trust on first use, see below
-        async with asyncssh.connect(
-            cfg.host,
-            port=cfg.port or 22,
-            username=cfg.username,
-            password=cfg.password,
-            known_hosts=known,
-            connect_timeout=20,
-        ) as conn:
-            if known is None:
-                key = conn.get_server_host_key()
-                line = f"{host_id} {key.export_public_key().decode().strip()}\n"
-                await asyncio.to_thread(KNOWN_HOSTS.write_text, line, "utf-8")
-                _LOGGER.warning(
-                    "SFTP: first connection to %s - host key %s stored (trust on first use). "
-                    "Set remote_host_key to pin it explicitly.",
-                    cfg.host,
-                    key.get_fingerprint(),
-                )
-            async with conn.start_sftp_client() as sftp:
-                await sftp.makedirs(folder, exist_ok=True)
-                for file in files:
-                    await sftp.put(str(file), posixpath.join(folder, file.name))
+        async with sftp_client(self._cfg) as sftp:
+            await sftp.makedirs(folder, exist_ok=True)
+            for file in files:
+                await sftp.put(str(file), posixpath.join(folder, file.name))

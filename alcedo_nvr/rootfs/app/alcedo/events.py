@@ -51,6 +51,8 @@ class Event:
     images: list[str] = field(default_factory=list)
     capture: str = "both"
     exported: dict[str, str] = field(default_factory=dict)
+    archive: dict[str, list[str]] = field(default_factory=dict)  # target -> files there
+    pruned: bool = False  # local copies deleted (kept at the export target)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -68,10 +70,13 @@ class Event:
             "images": self.images,
             "capture": self.capture,
             "exported": self.exported,
+            "archive": self.archive,
+            "pruned": self.pruned,
         }
 
 
 _UNSAFE_NAME = re.compile(r"[^\w\-]+")
+_NOT_PRUNED = "coalesce(json_extract(data, '$.pruned'), 0) = 0"
 
 
 def file_stem(ts: float, camera_name: str) -> str:
@@ -114,11 +119,19 @@ class EventStore:
             await asyncio.to_thread(self._save, event)
 
     def _save(self, event: Event) -> None:
+        self._save_dict(event.as_dict())
+
+    def _save_dict(self, data: dict[str, Any]) -> None:
         self._db.execute(
             "INSERT OR REPLACE INTO events VALUES (?,?,?,?)",
-            (event.id, event.camera, event.start, json.dumps(event.as_dict())),
+            (data["id"], data["camera"], data["start"], json.dumps(data)),
         )
         self._db.commit()
+
+    async def save_raw(self, data: dict[str, Any]) -> None:
+        """Save an event given as dict (archive updates, imported alarms)."""
+        async with self._lock:
+            await asyncio.to_thread(self._save_dict, data)
 
     async def recent(self, limit: int = 50, camera: str | None = None) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
@@ -154,7 +167,11 @@ class EventStore:
 
     async def older_than(self, ts: float) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
-            rows = self._db.execute("SELECT data FROM events WHERE start < ?", (ts,))
+            # alarms whose media is only at the export target have nothing to delete
+            rows = self._db.execute(
+                f"SELECT data FROM events WHERE start < ? AND {_NOT_PRUNED}",  # noqa: S608 - constant
+                (ts,),
+            )
             return [json.loads(r[0]) for r in rows]
 
         async with self._lock:
@@ -162,7 +179,10 @@ class EventStore:
 
     async def oldest(self, n: int) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
-            rows = self._db.execute("SELECT data FROM events ORDER BY start ASC LIMIT ?", (n,))
+            rows = self._db.execute(
+                f"SELECT data FROM events WHERE {_NOT_PRUNED} ORDER BY start ASC LIMIT ?",  # noqa: S608
+                (n,),
+            )
             return [json.loads(r[0]) for r in rows]
 
         async with self._lock:
@@ -215,7 +235,9 @@ class EventManager:
         publish: Publisher,
         recorder_status: Callable[[str, bool], None] | None = None,
         recorder_filter: Callable[[str], str] | None = None,
+        archive: Any = None,
     ) -> None:
+        self._archive = archive  # keep media only at the export target
         self._cfg = cfg
         self._cams = {c.id: c for c in cfg.cameras}
         self._store = store
@@ -416,6 +438,9 @@ class EventManager:
         if event.confirmed or not self._cfg.export.only_confirmed:
             files = [Path(p) for p in export_files(event)]
             event.exported = await self._exporter.export(cam.id, day_of(event.start), files)
+        if self._archive is not None:
+            data = await self._archive.after_export(event.as_dict())
+            event.archive, event.pruned = data.get("archive") or {}, bool(data.get("pruned"))
         await self._store.save(event)
         _LOGGER.info("Event %s finished (clip: %s)", event.id, bool(event.clip))
         self._publish({"type": "event_end", "event": event.as_dict()})

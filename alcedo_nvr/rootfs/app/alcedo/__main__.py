@@ -20,6 +20,7 @@ import aiohttp
 from . import __version__
 from .api import Api
 from .app_options import AppOptions
+from .archive import Archive
 from .builtin_ai import BuiltinAI
 from .config import OPTIONS_FILE, AppConfig, CameraConfig, load_options, redact
 from .events import EventManager, EventStore
@@ -139,6 +140,11 @@ class AlcedoApp:
             self._recording_filter,
         )
         self.retention = Retention(cfg, self.store)
+        self.archive = Archive(
+            cfg, self.store, self.api.publish, lambda: {c.id: c.name for c in cfg.cameras}
+        )
+        self.retention.archive = self.archive
+        self.events._archive = self.archive
         self.timelapse = TimelapseBuilder(cfg, self.store)
         self.recording: dict[str, bool] = {}
         # picture cache, kept across camera restarts (the dashboard never starts empty)
@@ -565,6 +571,7 @@ class AlcedoApp:
                 ",".join(cam.objects),
             )
         self.retention.start()
+        self.archive.start()
         # connected clients (integration, web UI) learn about the new camera list
         self.api.publish({"type": "hello", "info": await self.info()})
         self._warm = asyncio.create_task(self._warm_up(), name="warm-up")
@@ -615,6 +622,7 @@ class AlcedoApp:
         await self.events.stop()
         await self.timelapse.stop()
         await self.retention.stop()
+        await self.archive.stop()
         await self.session.close()
         self.store.close()
 

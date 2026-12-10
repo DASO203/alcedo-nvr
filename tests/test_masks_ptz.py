@@ -1078,7 +1078,7 @@ def test_event_card_thumbnails(tmp_path):
 
     async def run():
         req = make_mocked_request("GET", "/ui/events/e1/snapshot.jpg?thumb=1")
-        return await api._picture(req, str(pic))
+        return await api._media(req, {}, str(pic), "image/jpeg")
 
     resp = asyncio.run(run())
     thumb = tmp_path / "e1.jpg.thumb.jpg"

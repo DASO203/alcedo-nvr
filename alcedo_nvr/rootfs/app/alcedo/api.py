@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import contextlib
 import hmac
 import json
 import logging
@@ -15,6 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .app_options import EDITABLE, public as public_options, validate_changes
+from .archive import THUMB_SUFFIX, Archive, answer as archive_answer
 from .builtin_ai import SupervisorError
 from .config import LlmConfig, parse_options, redact
 from .export import Exporter
@@ -25,13 +27,11 @@ from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
 from .scene import has_scene, take_scene
 from .sources import instar_label
-from .storage import THUMB_SUFFIX
 
 if TYPE_CHECKING:
     from .__main__ import AlcedoApp
 
 _LOGGER = logging.getLogger(__name__)
-THUMB_WIDTH = 480  # px: event cards
 INGRESS_PROXY = "172.30.32.2"  # Supervisor ingress proxy
 WEB_DIR = Path(__file__).parent / "web"
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -142,6 +142,8 @@ class Api:
         r.add_get(f"{prefix}/config", self.config_get)
         r.add_patch(f"{prefix}/config", self.config_update)
         r.add_post(f"{prefix}/config/test-export", self.config_test_export)
+        r.add_get(f"{prefix}/archive", self.archive_status)
+        r.add_post(f"{prefix}/archive/import", self.archive_import)
         r.add_patch(f"{prefix}/cameras/{{camera}}", self.camera_update)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.ws", self.camera_live_ws)
@@ -152,6 +154,10 @@ class Api:
             r.add_post(f"{prefix}/cameras/offers", self.offers_update)
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
+            # the integration: what it uploads to pCloud, finished uploads, answers
+            r.add_post(f"{prefix}/archive/integration", self.archive_integration)
+            r.add_post(f"{prefix}/events/{{event_id}}/archived", self.archive_uploaded)
+            r.add_post(f"{prefix}/archive/reply", self.archive_reply)
 
     def reannounce(self, reason: str) -> None:
         """Tell Home Assistant again where Alcedo is and which key it uses (max. once a minute).
@@ -611,39 +617,98 @@ class Api:
             raise web.HTTPNotFound()
         return web.FileResponse(file, headers={"Content-Type": content_type})
 
-    async def _picture(self, request: web.Request, path: str | None) -> web.StreamResponse:
-        """An event picture - ``?thumb=1``: a small copy (event cards), made once and kept."""
-        if request.query.get("thumb") != "1" or not path:
-            return self._file(path, "image/jpeg")
-        thumb = f"{path}{THUMB_SUFFIX}"
-        if not await asyncio.to_thread(Path(thumb).is_file):
-            self._file(path, "image/jpeg")  # checks that the picture exists in the storage
-            data = await asyncio.to_thread(Path(path).read_bytes)
-            small = await scale_jpeg(data, THUMB_WIDTH)
-            tmp = Path(f"{thumb}.tmp")
-            await asyncio.to_thread(tmp.write_bytes, small)
-            await asyncio.to_thread(tmp.replace, thumb)
-        resp = self._file(thumb, "image/jpeg")
-        # an event picture never changes: the browser keeps it (cards appear at once)
-        resp.headers["Cache-Control"] = "private, max-age=604800, immutable"
-        return resp
+    async def _media(
+        self, request: web.Request, event: dict[str, Any], path: str | None, content_type: str
+    ) -> web.StreamResponse:
+        """An event file: local - or from the export target when only kept there.
+
+        ``?thumb=1`` (pictures): a small copy for the event cards, made once and kept.
+        """
+        if not path:
+            raise web.HTTPNotFound()
+        if request.query.get("thumb") == "1" and content_type == "image/jpeg":
+            thumb = Path(f"{path}{THUMB_SUFFIX}")
+            if not await asyncio.to_thread(thumb.is_file):
+                with contextlib.suppress(web.HTTPNotFound):
+                    self._file(path, content_type)  # in the storage and still local?
+                    await Archive.thumb(path)
+            if await asyncio.to_thread(thumb.is_file):
+                resp = self._file(str(thumb), content_type)
+                # an event picture never changes: the browser keeps it (cards appear at once)
+                resp.headers["Cache-Control"] = "private, max-age=604800, immutable"
+                return resp
+        try:
+            return self._file(path, content_type)
+        except web.HTTPNotFound:
+            if not event.get("archive") or self.app.archive is None:
+                raise
+        return await self.app.archive.respond(request, event, path)
 
     async def event_snapshot(self, request: web.Request) -> web.StreamResponse:
-        return await self._picture(request, (await self._event(request)).get("snapshot_path"))
+        event = await self._event(request)
+        path = event.get("snapshot_path")
+        if not path and event.get("images"):
+            path = event["images"][0]  # imported alarms: the first picture
+        return await self._media(request, event, path, "image/jpeg")
 
     async def event_clip(self, request: web.Request) -> web.StreamResponse:
-        return self._file((await self._event(request)).get("clip_path"), "video/mp4")
+        event = await self._event(request)
+        return await self._media(request, event, event.get("clip_path"), "video/mp4")
+
+    # --------------------------------------------------------------- archive
+
+    async def archive_integration(self, request: web.Request) -> web.Response:
+        """The integration tells what it uploads to pCloud: {pcloud: off|confirmed|all}."""
+        body = await request.json()
+        if self.app.archive is not None:
+            self.app.archive.set_pcloud_mode(str(body.get("pcloud", "off")))
+        return web.json_response({"ok": True})
+
+    async def archive_uploaded(self, request: web.Request) -> web.Response:
+        """The integration uploaded an alarm: {target: "pcloud", paths: [...]}."""
+        body = await request.json()
+        paths = [str(p) for p in body.get("paths") or [] if isinstance(p, str)]
+        target = str(body.get("target") or "pcloud")
+        if target != "pcloud" or not paths or self.app.archive is None:
+            raise web.HTTPBadRequest(text="target pcloud and paths required")
+        event = await self.app.archive.uploaded(request.match_info["event_id"], target, paths)
+        if event is None:
+            raise web.HTTPNotFound()
+        return web.json_response({"ok": True, "pruned": bool(event.get("pruned"))})
+
+    async def archive_reply(self, request: web.Request) -> web.Response:
+        """The integration answers a question (pCloud link / listing)."""
+        return web.json_response({"ok": archive_answer(await request.json())})
+
+    async def archive_status(self, request: web.Request) -> web.Response:
+        arch = self.app.archive
+        return web.json_response(
+            {
+                "delete_local": arch.delete_local,
+                "pcloud": arch.pcloud_mode,
+                "targets": arch.app_targets(),
+                "last_import": arch.last_import,
+                "last_import_error": arch.last_import_error,
+                "imported": arch.imported,
+            }
+        )
+
+    async def archive_import(self, request: web.Request) -> web.Response:
+        """Look for older alarms at the export targets now (web UI button)."""
+        added = await self.app.archive.import_older()
+        return web.json_response({"added": added, "error": self.app.archive.last_import_error})
 
     async def event_image(self, request: web.Request) -> web.StreamResponse:
         """Picture *index* (1..n) of the alarm's picture series."""
-        images = (await self._event(request)).get("images") or []
+        event = await self._event(request)
+        images = event.get("images") or []
         try:
             index = int(request.match_info["index"])
         except ValueError:
             raise web.HTTPNotFound() from None
         if not 1 <= index <= len(images):
             raise web.HTTPNotFound()
-        return await self._picture(request, images[index - 1])
+        return await self._media(request, event, images[index - 1], "image/jpeg")
 
     async def camera_snapshot(self, request: web.Request) -> web.Response:
         cam = self._camera(request)

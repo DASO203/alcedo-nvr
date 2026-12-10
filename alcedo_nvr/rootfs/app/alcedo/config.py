@@ -178,6 +178,7 @@ class ExportConfig:
     path: str
     host_key: str
     tls_verify: bool = True  # FTPS / WebDAV: check the server certificate
+    delete_local: bool = False  # keep alarm media only at the export targets
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,6 +370,7 @@ def parse_options(
             path=data.get("remote_path") or "/alcedo",
             host_key=data.get("remote_host_key") or "",
             tls_verify=bool(data.get("remote_tls_verify", True)),
+            delete_local=bool(data.get("export_delete_local", False)),
         ),
         log_level=data.get("log_level", "info"),
     )
