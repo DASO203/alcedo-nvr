@@ -834,9 +834,22 @@ async function openEvent(id) {
       ${images.length ? `<div class="gallery">${images.map((_, i) => `<img loading="lazy" data-img src="ui/events/${enc(e.id)}/images/${i + 1}.jpg" alt="">`).join("")}</div>` : ""}
       <div class="pills" style="align-items:center"><span class="state ${s}">${STATE_TEXT[s]}</span>${(e.labels || []).map(l => `<span class="tag">${esc(LABELS[l] || l)}</span>`).join("")}</div>
       ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Confidence ${Math.round(v.confidence * 100)} % · reviewed in ${v.seconds} s</div></div>` : ""}
+      ${!e.clip_path && e.capture !== "images" && e.state === "done" ? `<div class="note small">No video for this alarm – the recording had no pictures for this moment (e.g. the stream did not start in time), only the pictures were kept.</div>` : ""}
+      <div id="ev-video-err"></div>
       ${e.pruned ? `<div class="faint small">☁️ Kept at the export target (${esc(Object.keys(e.archive || {}).map(t => ({ local: "folder", pcloud: "pCloud" })[t] || t.toUpperCase()).join(", ") || "export")}) – played from there${e.imported ? " · found there later" : ""}.</div>` : ""}
     </div>`, true);
   $$("[data-img]", sheet).forEach(img => { img.onclick = () => { const big = $("#ev-big", sheet); if (big) big.src = img.src; else window.open(img.src, "_blank"); }; });
+  // a video that does not load says why (e.g. no longer at the export target)
+  const vid = $("video.viewer", sheet);
+  if (vid) vid.onerror = async () => {
+    let why = "";
+    try {
+      const r = await fetch(vid.src, { headers: { Range: "bytes=0-0" }, credentials: "same-origin" });
+      why = r.ok ? "the browser cannot play this video" : (await r.text()).slice(0, 300) || `HTTP ${r.status}`;
+    } catch (err) { why = err.message; }
+    const box = $("#ev-video-err", sheet);
+    if (box) box.innerHTML = `<div class="note bad small">Video not available: ${esc(why)}</div>`;
+  };
 }
 
 /* ================================================================== timeline */

@@ -673,3 +673,21 @@ def test_too_slow_ai_pauses(monkeypatch):
     assert len(calls) == 2  # full + light review, then nothing more
     assert rev.paused and first.alarm and second.alarm
     assert "too slow" in first.error and second.error == first.error
+
+
+def test_segment_before_a_gap_stays_out_of_the_clip(tmp_path):
+    """An old segment (before a recorder restart / Ring on demand) is not part of a new clip."""
+    import os
+
+    def seg(start, written):
+        path = tmp_path / f"{start}.mp4"
+        path.write_bytes(b"x")
+        os.utime(path, (written, written))
+        return Segment(start, path)
+
+    # 10:00 session (two segments), recorder off for an hour, 11:00 session for the alarm
+    segs = [seg(1000, 1010), seg(1010, 1020), seg(4600, 4610), seg(4610, 4620)]
+    chosen = select_segments(segs, 4595, 4615, include_last=True)
+    assert [s.start for s in chosen] == [4600, 4610]
+    # the stream of the new session never started: no clip of the old one either
+    assert select_segments(segs[:2], 4595, 4700, include_last=True) == []

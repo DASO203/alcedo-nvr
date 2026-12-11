@@ -144,7 +144,15 @@ class Archive:
         """What the integration uploads to pCloud: off | confirmed | all (remembered)."""
         return str(self._state.get("pcloud", "off"))
 
-    def set_pcloud_mode(self, mode: str) -> None:
+    @property
+    def pcloud_links(self) -> bool:
+        """The integration can fetch pCloud links (pCloud Sync installed) - also when
+        pCloud Sync uploads the export folder itself (watch folder)."""
+        return bool(self._state.get("pcloud_links", self.pcloud_mode != "off"))
+
+    def set_pcloud_mode(self, mode: str, links: bool | None = None) -> None:
+        if links is not None:
+            self._state["pcloud_links"] = bool(links)
         mode = mode if mode in ("off", "confirmed", "all") else "off"
         if mode != self.pcloud_mode:
             _LOGGER.info("pCloud uploads by the integration: %s", mode)
@@ -300,7 +308,8 @@ class Archive:
                 return resp
         if errors:
             _LOGGER.warning("%s not available at the export targets: %s", name, "; ".join(errors))
-        raise web.HTTPNotFound(text="the file is no longer available at the export targets")
+        tried = ", ".join(self._sources(archive)) or "no export target is set up"
+        raise web.HTTPNotFound(text=f"{name} was not found at the export targets ({tried})")
 
     def _sources(self, archive: dict[str, Any]) -> list[str]:
         """Targets to try, the cheapest first (the folder, the server, pCloud)."""
@@ -309,7 +318,7 @@ class Archive:
             order.append("local")
         if self._export.remote and self._export.host:
             order.append(self._export.protocol)
-        if "pcloud" in archive or self.pcloud_mode != "off":
+        if "pcloud" in archive or self.pcloud_links:
             order.append("pcloud")
         # targets that have it first, the others as a fallback (e.g. moved by pCloud Sync)
         return sorted(order, key=lambda t: t not in archive)
@@ -515,7 +524,7 @@ class Archive:
                 )
         if exp.remote and exp.host:
             out[exp.protocol] = await asyncio.wait_for(self._list_remote(), 120)
-        if self.pcloud_mode != "off":
+        if self.pcloud_links:
             with contextlib.suppress(TimeoutError):
                 reply = await self.ask({"type": "archive_list"}, timeout=90)
                 out["pcloud"] = [str(f) for f in reply.get("files") or []]
@@ -555,7 +564,7 @@ class Archive:
 
     async def import_older(self) -> int:
         """Alarms at the export targets that the event list no longer has come back."""
-        if not (self.app_targets() or self.pcloud_mode != "off"):
+        if not (self.app_targets() or self.pcloud_links):
             return 0
         try:
             listing = await self.listing()

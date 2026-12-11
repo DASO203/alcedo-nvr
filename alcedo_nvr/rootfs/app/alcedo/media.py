@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 import itertools
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -23,6 +24,7 @@ from . import pictures
 _LOGGER = logging.getLogger(__name__)
 
 SEGMENT_FORMAT = "%Y%m%dT%H%M%SZ"
+SEGMENT_SLACK = 2.0  # s: the last write may lag a little behind the last frame
 # No shorter stream probing (-analyzeduration): ffmpeg needs a key frame to know the
 # picture size, and Ring sends them rarely - with 1 s, Ring recordings, live view and
 # pictures failed (0.9.4). ffmpeg stops probing as soon as it knows the streams anyway.
@@ -63,17 +65,35 @@ def select_segments(
 ) -> list[Segment]:
     """Return the segments that overlap [start, end] (segments sorted by start).
 
-    A segment lasts until the next one starts. The last segment is only
+    A segment lasts until the next one starts - or until ffmpeg last wrote to
+    it, whichever is earlier: after a gap (a recorder restart, a privacy zone
+    switching, a Ring stream opened on demand) the segment before the gap
+    ended long before the next one began, and must not slip into a clip of
+    a later alarm (it showed a different scene). The last segment is only
     returned with ``include_last`` (recorder already stopped), otherwise
     ffmpeg may still be writing it.
     """
     chosen = []
     for current, following in itertools.pairwise(segments):
-        if current.start <= end and following.start > start:
+        if (
+            current.start <= end
+            and following.start > start
+            and segment_end(current, following.start) > start
+        ):
             chosen.append(current)
-    if include_last and segments and segments[-1].start <= end:
-        chosen.append(segments[-1])
+    last = segments[-1] if segments else None
+    if include_last and last and last.start <= end and segment_end(last, None) > start:
+        chosen.append(last)
     return chosen
+
+
+def segment_end(seg: Segment, next_start: float | None) -> float:
+    """When a segment really ended: its last write (blocking stat), at most the next start."""
+    try:
+        written = seg.path.stat().st_mtime + SEGMENT_SLACK
+    except OSError:
+        written = math.inf  # unknown: until the next segment
+    return min(written, next_start) if next_start is not None else written
 
 
 def recording_ranges(

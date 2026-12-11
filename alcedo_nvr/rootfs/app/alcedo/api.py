@@ -672,7 +672,10 @@ class Api:
         """The integration tells what it uploads to pCloud: {pcloud: off|confirmed|all}."""
         body = await request.json()
         if self.app.archive is not None:
-            self.app.archive.set_pcloud_mode(str(body.get("pcloud", "off")))
+            links = body.get("pcloud_links")
+            self.app.archive.set_pcloud_mode(
+                str(body.get("pcloud", "off")), None if links is None else bool(links)
+            )
         return web.json_response({"ok": True})
 
     async def archive_uploaded(self, request: web.Request) -> web.Response:

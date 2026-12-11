@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.15 - 2026-12-11
+
+- **Fix: clips no longer start with a different scene.** A recording segment was taken to last until the next one began. After a gap - a recorder restart, a privacy zone switching on or off, and on a Ring after every recording on demand - the segment *before* the gap was thought to reach up to the alarm and was put at the start of its clip: the video showed a scene from minutes or hours earlier. Alcedo now uses the moment each segment was last written to: a segment that ended before the alarm stays out. If the stream did not start in time, the alarm keeps its pictures instead of an unrelated clip. (In existing clips the wrong part stays - new alarms are right.)
+- An alarm without a video says so in its detail view, and a video that cannot be loaded shows why (e.g. which export targets were tried).
+- Alarms kept in pCloud also play when pCloud Sync uploads the export folder itself (watch folder) - needs the Alcedo NVR integration 0.9.5.
+
 ## 0.9.14 - 2026-12-11
 
 - **Ring: a current picture on the dashboard**:
