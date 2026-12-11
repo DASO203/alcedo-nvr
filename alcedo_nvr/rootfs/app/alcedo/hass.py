@@ -13,10 +13,12 @@ ring-mqtt info sensor whose ``stream_Source`` is the camera's stream.
 
 from __future__ import annotations
 
+import contextlib
+from datetime import datetime
 import json
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
@@ -28,6 +30,17 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 CORE = "http://supervisor/core/api"
 FOUND_FOR = 600  # s: a found entity is reused this long
+RETUNE = 600  # s: ring-mqtt's snapshot settings are checked again after this
+# ring-mqtt info attributes worth showing (no addresses, no tokens)
+INFO_KEYS = (
+    "batteryLevel",
+    "batteryLife",
+    "batteryLife2",
+    "wirelessNetwork",
+    "wirelessSignal",
+    "firmwareStatus",
+    "lastUpdate",
+)
 MISSING_FOR = 120  # s: ask again after this when nothing was found
 
 TEMPLATE = """
@@ -42,8 +55,21 @@ TEMPLATE = """
     'modes': ents | select('match', 'select\\\\..*snapshot_mode') | list,
     'intervals': ents | select('match', 'number\\\\..*snapshot_interval') | list,
     'battery': ents | select('match', 'sensor\\\\..*battery') | list | count > 0,
+    'batteries': ents | select('match', 'sensor\\\\..*battery') | list,
+    'info': ents | select('match', 'sensor\\\\..*_info$') | list,
     'known': ns.dev is not none} | tojson }}
 """
+
+
+def parse_time(value: Any) -> float | None:
+    """ring-mqtt's snapshot timestamp: seconds, milliseconds or an ISO time."""
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        ts = float(value)
+        return ts / 1000 if ts > 1e12 else ts
+    if isinstance(value, str) and value:
+        with contextlib.suppress(ValueError):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    return None
 
 
 def pick_snapshot_entity(entities: list[str]) -> str | None:
@@ -61,7 +87,8 @@ class HaCameras:
         self._entities: dict[str, tuple[float, str | None]] = {}
         self._battery: dict[str, bool | None] = {}  # None: device unknown
         self._controls: dict[str, tuple[list[str], list[str]]] = {}  # ring-mqtt snapshot settings
-        self._tuned: set[str] = set()
+        self._more: dict[str, dict[str, list[str]]] = {}  # info / battery sensors
+        self._tuned: dict[str, float] = {}  # camera id -> when the settings were checked
 
     def _headers(self) -> dict[str, str]:
         token = supervisor_token()
@@ -89,6 +116,10 @@ class HaCameras:
             entity = pick_snapshot_entity(found.get("cameras") or [])
             self._battery[cam.id] = bool(found.get("battery")) if found.get("known") else None
             self._controls[cam.id] = (found.get("modes") or [], found.get("intervals") or [])
+            self._more[cam.id] = {
+                "info": found.get("info") or [],
+                "batteries": found.get("batteries") or [],
+            }
         except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, AttributeError):
             entity = None
         if entity != (found[1] if found else None):
@@ -97,9 +128,48 @@ class HaCameras:
         return entity
 
     async def on_battery(self, cam: CameraConfig) -> bool | None:
-        """Does the camera's Home Assistant device have a battery sensor? (None: unknown)"""
+        """Runs on battery? The camera setting "wired" first, else ring-mqtt (None: unknown).
+
+        ring-mqtt creates a battery sensor only for cameras with a battery.
+        """
+        if cam.wired is not None:
+            return not cam.wired
         await self.entity(cam)
         return self._battery.get(cam.id)
+
+    async def status(self, cam: CameraConfig) -> dict[str, Any]:
+        """What ring-mqtt says about the camera (Check stream, web UI)."""
+        entity = await self.entity(cam)
+        out: dict[str, Any] = {
+            "snapshot_entity": entity,
+            "battery": await self.on_battery(cam),
+            "wired_setting": cam.wired,
+        }
+        if entity:
+            with contextlib.suppress(LookupError, TimeoutError, aiohttp.ClientError):
+                attrs = (await self._state(entity)).get("attributes", {})
+                out["snapshot_time"] = parse_time(attrs.get("timestamp"))
+                out["snapshot_type"] = attrs.get("type")
+        modes, intervals = self._controls.get(cam.id, ([], []))
+        more = self._more.get(cam.id, {})
+        for key, entities in (
+            ("mode", modes),
+            ("interval", intervals),
+            ("battery_level", more.get("batteries", [])),
+        ):
+            if entities:
+                with contextlib.suppress(LookupError, TimeoutError, aiohttp.ClientError):
+                    state = await self._state(entities[0])
+                    out[key] = state.get("state")
+                    if key == "mode":
+                        out["mode_options"] = state.get("attributes", {}).get("options")
+                    if key == "interval":
+                        out["interval_min"] = state.get("attributes", {}).get("min")
+        if more.get("info"):
+            with contextlib.suppress(LookupError, TimeoutError, aiohttp.ClientError):
+                attrs = (await self._state(more["info"][0])).get("attributes", {})
+                out["info"] = {k: attrs[k] for k in INFO_KEYS if k in attrs}
+        return out
 
     async def snapshot_every(self, cam: CameraConfig, seconds: int = 10) -> None:
         """Let ring-mqtt take a snapshot every *seconds* (once per start, mains power only).
@@ -108,9 +178,12 @@ class HaCameras:
         closed, so Ring's own motion detection keeps working. Battery cameras
         are left alone (it would drain them).
         """
-        if cam.id in self._tuned or await self.on_battery(cam) is not False:
+        if time.time() - self._tuned.get(cam.id, 0) < RETUNE:
             return
-        self._tuned.add(cam.id)
+        if await self.on_battery(cam) is not False:
+            return
+        # checked again now and then: a ring-mqtt restart or the Ring app may reset it
+        self._tuned[cam.id] = time.time()
         modes, intervals = self._controls.get(cam.id, ([], []))
         try:
             for entity in modes:
@@ -153,6 +226,17 @@ class HaCameras:
         ) as resp:
             if resp.status >= 400:
                 raise LookupError(f"{domain}.{service}: status {resp.status}")
+
+    async def snapshot_time(self, cam: CameraConfig) -> float | None:
+        """When ring-mqtt took its current snapshot (its "timestamp" attribute)."""
+        entity = await self.entity(cam)
+        if entity is None:
+            return None
+        try:
+            attrs = (await self._state(entity)).get("attributes", {})
+        except (LookupError, TimeoutError, aiohttp.ClientError):
+            return None
+        return parse_time(attrs.get("timestamp"))
 
     async def image(self, cam: CameraConfig) -> bytes:
         """Current snapshot of the camera in Home Assistant (LookupError if there is none)."""

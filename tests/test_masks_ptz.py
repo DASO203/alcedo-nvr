@@ -739,9 +739,11 @@ def test_ring_pictures_from_home_assistant(monkeypatch):
 
     monkeypatch.setattr(main_mod, "grab_frame", grab)
 
+    import time
+
     class Ha:
-        def __init__(self, ok):
-            self.ok = ok
+        def __init__(self, ok, age=5.0):
+            self.ok, self.age = ok, age
 
         async def snapshot_every(self, cam, seconds):
             self.tuned = seconds
@@ -755,17 +757,24 @@ def test_ring_pictures_from_home_assistant(monkeypatch):
                 raise LookupError("no snapshot entity in Home Assistant")
             return b"jpg-ha"
 
+        async def snapshot_time(self, cam):
+            return time.time() - self.age
+
     class Fake:
         _ring_picture = main_mod.AlcedoApp._ring_picture
 
     async def run():
         app = Fake()
+        app._taken_at, app._ring_seen, app._ring_grabbed = {}, {}, {}
         app.ha_cameras = Ha(True)
-        assert await app._ring_picture(akku) == b"jpg-ha" and not grabbed
+        assert await app._ring_picture(akku) == b"jpg-ha" and not grabbed  # current
+        app.ha_cameras = Ha(True, age=600)  # ring-mqtt's snapshot is 10 min old
+        assert await app._ring_picture(kabel) == b"jpg-stream"  # mains: one frame
+        assert await app._ring_picture(kabel) == b"jpg-ha"  # not again within 20 s
+        assert await app._ring_picture(akku) == b"jpg-ha"  # battery: never woken
         app.ha_cameras = Ha(False)
-        assert await app._ring_picture(kabel) == b"jpg-stream"  # wired: one frame
-        with pytest.raises(LookupError, match="next event"):
-            await app._ring_picture(akku)  # battery: never wake it for a picture
+        with pytest.raises(LookupError, match="next motion"):
+            await app._ring_picture(akku)
         assert grabbed == ["rtsp://ring:8554/b_live"]
 
     asyncio.run(run())
@@ -1084,3 +1093,22 @@ def test_event_card_thumbnails(tmp_path):
     thumb = tmp_path / "e1.jpg.thumb.jpg"
     assert thumb.is_file() and "immutable" in resp.headers["Cache-Control"]
     assert Image.open(thumb).size[0] == 480
+
+
+def test_ring_snapshot_time_and_power_setting():
+    from alcedo.hass import parse_time
+
+    assert parse_time(1765400000) == 1765400000
+    assert parse_time(1765400000123) == 1765400000.123
+    assert parse_time("2026-12-11T10:00:00Z") == parse_time("2026-12-11T10:00:00+00:00")
+    assert parse_time(None) is None and parse_time("soon") is None
+    cams = parse_options(
+        {
+            "cameras": [
+                {"name": f"R{i}", "type": "ring", "rtsp_main": f"rtsp://r/{i}"} for i in range(3)
+            ]
+        },
+        [],
+        {"cameras": {"r0": {"wired": True}, "r1": {"wired": False}}},
+    ).cameras
+    assert [c.wired for c in cams] == [True, False, None]  # None: ask ring-mqtt

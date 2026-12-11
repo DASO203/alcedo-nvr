@@ -57,7 +57,7 @@ class CameraConfig:
     masks: tuple[Mask, ...] = ()  # privacy masks (settings.json)
     mask_unknown: str = "apply"  # bound masks while the orientation is unknown
     mask_recordings: bool = True  # also black out recordings (re-encodes)
-    wired: bool = False  # Ring: mains powered -> no battery saving (settings.json)
+    wired: bool | None = None  # Ring: True mains, False battery, None ask ring-mqtt
 
     # ------------------------------------------------------------ stream urls
 
@@ -292,7 +292,7 @@ def parse_options(
         cam_type = raw.get("type", "generic")
         extra = extras.get(cam_id, {})
         capture = raw.get("capture") if raw.get("capture") in CAPTURE_MODES else "both"
-        wired = bool(extra.get("wired"))
+        wired = bool(extra["wired"]) if extra.get("wired") is not None else None
         record = raw.get("record") or ("on_demand" if cam_type == "ring" else "events")
         detect = raw.get("detect") or _default_detect(cam_type)
         if detect != "off":

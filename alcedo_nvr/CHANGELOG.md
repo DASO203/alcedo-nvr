@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.14 - 2026-12-11
+
+- **Ring: a current picture on the dashboard**:
+  - Alcedo now reads *when* ring-mqtt took its snapshot. A snapshot older than 30 seconds is not current: a mains powered Ring then gives one picture from its stream instead (go2rtc, about 3 s) - at most every 20 seconds and only while the dashboard is open. Before, the tile kept showing ring-mqtt's last snapshot, however old.
+  - ring-mqtt's snapshot settings (mode *Interval* / *All*, every 10 s) are checked every 10 minutes instead of once per start - a ring-mqtt restart or a change in the Ring app no longer leaves the camera on motion snapshots only.
+  - **Power supply** setting for Ring cameras (camera › Settings): *Auto* (ring-mqtt: a battery sensor means battery), *Mains* or *Battery*. Battery cameras are never woken for a picture - they show the snapshot of the last motion.
+  - The camera settings show what ring-mqtt reports: age and kind of the last snapshot, snapshot mode and interval, power supply, battery level and Wi-Fi signal.
+- Every tile says how old its picture is when it is older than 90 seconds ("Picture from 5 min ago").
+
 ## 0.9.13 - 2026-12-10
 
 - **Keep alarms only at the export target** (Storage & export, new switch; off by default): once all videos and pictures of an alarm arrived at *every* export target - the export folder, the server (SFTP / FTPS / FTP / WebDAV) and pCloud (uploaded by the Alcedo NVR integration 0.9.4, which reports each finished upload) - Alcedo deletes its local copies. A small picture for the event list stays. Nothing is deleted while an upload failed or is still running.

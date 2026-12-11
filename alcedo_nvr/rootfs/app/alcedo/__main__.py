@@ -59,6 +59,8 @@ SNAPSHOT_MAX_AGE = 3600  # s: older pictures: wait up to SNAPSHOT_WAIT for a new
 SNAPSHOT_WAIT = 3  # s
 PICTURES = DATA / "pictures"  # last picture per camera: the dashboard has it after a restart
 PICTURE_SAVE_EVERY = 60  # s: at most this often per camera (spares the disk)
+RING_STALE = 30  # s: a ring-mqtt snapshot older than this is not current
+RING_STREAM_EVERY = 20  # s: at most this often a picture from a Ring stream (mains only)
 SCALE_WAIT = 1.0  # s: a tile waits this long for its new copy, else gets the previous one
 SCALED_MIN, SCALED_MAX = 160, 1920  # px: allowed widths of scaled dashboard pictures
 TILE_WIDTH = 800  # px: the web UI's tiles (prepared in advance, see _take_snapshot)
@@ -153,6 +155,9 @@ class AlcedoApp:
         self._image_at: dict[str, float] = images.setdefault("at", {})  # when it was taken
         self._scaled: dict[tuple[str, int], tuple[float, bytes]] = images.setdefault("scaled", {})
         self._saved_at: dict[str, float] = images.setdefault("saved", {})
+        self._taken_at: dict[str, float] = images.setdefault("taken", {})  # real picture time
+        self._ring_seen: dict[str, tuple[bytes, float]] = images.setdefault("ring_seen", {})
+        self._ring_grabbed: dict[str, float] = images.setdefault("ring_grabbed", {})
         self._scaling: dict[tuple[str, int], asyncio.Task[bytes]] = {}
         self.ha_cameras = HaCameras(self.session)  # Ring snapshots from Home Assistant
         self._warm: asyncio.Task | None = None
@@ -210,6 +215,7 @@ class AlcedoApp:
                 data = await self._ring_picture(cam)
             else:
                 data = await fetch_snapshot(self.session, cam, grab_frame)
+                self._taken_at[cam.id] = time.time()
         except Exception as err:
             # shown on the camera tile: why there is no picture
             self.picture_errors[cam.id] = str(err) or type(err).__name__
@@ -229,22 +235,49 @@ class AlcedoApp:
         return data
 
     async def _ring_picture(self, cam: CameraConfig) -> bytes:
-        """Ring outside events: ring-mqtt's snapshot from Home Assistant, not the stream.
+        """Ring outside events: ring-mqtt's snapshot from Home Assistant - fresh.
 
-        Every frame grab would start a Ring live session (slow, and Ring's own
-        motion detection pauses meanwhile). Wired cameras without a snapshot
-        entity fall back to one frame from the stream; battery cameras wait
-        for the next event.
+        ring-mqtt is set to take a snapshot every 10 s (mains powered cameras).
+        When its snapshot is older than RING_STALE anyway (Ring's cloud did not
+        deliver, ring-mqtt was restarted, interval switched off ...) a mains
+        powered camera gives one picture from its stream instead - at most every
+        RING_STREAM_EVERY seconds and only while someone looks (the dashboard
+        asks). Battery cameras are never woken: their picture is the last
+        snapshot (Ring takes one at every motion).
         """
+        ha = self.ha_cameras
+        data: bytes | None = None
+        problem = ""
         try:
-            data = await self.ha_cameras.image(cam)
-            await self.ha_cameras.snapshot_every(cam, 10)  # a new picture every 10 s
-            return data
+            data = await ha.image(cam)
+            await ha.snapshot_every(cam, 10)  # a new picture every 10 s
         except (LookupError, TimeoutError, aiohttp.ClientError) as err:
-            # only a camera known to be mains powered may be woken for a picture
-            if await self.ha_cameras.on_battery(cam) is not False:
-                raise LookupError(f"Ring: no picture until the next event ({err})") from err
-        return await grab_frame(cam.main_url)
+            problem = str(err) or type(err).__name__
+        taken = await ha.snapshot_time(cam) if data is not None else None
+        if data is not None:
+            if taken is None:  # no timestamp: a picture that does not change is old
+                if self._ring_seen.get(cam.id, (b"", 0.0))[0] != data[-256:]:
+                    self._ring_seen[cam.id] = (data[-256:], time.time())
+                taken = self._ring_seen[cam.id][1]
+            if time.time() - taken < RING_STALE:
+                self._taken_at[cam.id] = taken
+                return data
+        mains = await ha.on_battery(cam) is False
+        due = time.time() - self._ring_grabbed.get(cam.id, 0) >= RING_STREAM_EVERY
+        if mains and due:
+            self._ring_grabbed[cam.id] = time.time()
+            try:
+                frame = await grab_frame(cam.main_url, timeout=25)
+                self._taken_at[cam.id] = time.time()
+                return frame
+            except Exception as err:
+                problem = problem or f"stream: {err}"
+        if data is not None:
+            self._taken_at[cam.id] = taken or time.time()
+            return data
+        if not mains:
+            raise LookupError(f"Ring on battery: no picture until the next motion ({problem})")
+        raise LookupError(f"Ring: no picture ({problem})")
 
     @staticmethod
     def _picture_file(cam: CameraConfig) -> Path:
@@ -274,7 +307,8 @@ class AlcedoApp:
             path = self._picture_file(cam)
             try:
                 self.last_images[cam.id] = path.read_bytes()
-                self._image_at[cam.id] = self._saved_at[cam.id] = path.stat().st_mtime
+                at = path.stat().st_mtime
+                self._image_at[cam.id] = self._saved_at[cam.id] = self._taken_at[cam.id] = at
             except OSError:
                 continue
 
@@ -474,6 +508,8 @@ class AlcedoApp:
                     "fast_picture": self._http_snapshot(cam),
                     "live_on_request": True,
                     "picture_error": self.picture_errors.get(cam.id),
+                    # when the picture on the tile was really taken (Ring: ring-mqtt's time)
+                    "picture_at": self._taken_at.get(cam.id),
                 }
             )
         return {

@@ -147,7 +147,8 @@ def validate_camera_settings(raw: Any) -> dict[str, Any]:
     if "mask_recordings" in raw:
         out["mask_recordings"] = bool(raw["mask_recordings"])
     if "wired" in raw:
-        out["wired"] = bool(raw["wired"])
+        # Ring power supply: true mains, false battery, null automatic (ring-mqtt)
+        out["wired"] = None if raw["wired"] is None else bool(raw["wired"])
     return out
 
 

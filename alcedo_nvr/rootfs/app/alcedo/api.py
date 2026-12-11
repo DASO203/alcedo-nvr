@@ -148,6 +148,7 @@ class Api:
         r.add_get(f"{prefix}/cameras/{{camera}}/live.mjpeg", self.camera_live)
         r.add_get(f"{prefix}/cameras/{{camera}}/live.ws", self.camera_live_ws)
         r.add_get(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_info)
+        r.add_get(f"{prefix}/cameras/{{camera}}/ring", self.camera_ring)
         r.add_post(f"{prefix}/cameras/{{camera}}/ptz", self.ptz_command)
         r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
         if prefix == "/api":
@@ -530,6 +531,16 @@ class Api:
         return web.json_response({"saved": saved, "restarting": True})
 
     # --------------------------------------------------------------- app options
+
+    async def camera_ring(self, request: web.Request) -> web.Response:
+        """What ring-mqtt says about a Ring camera (snapshot age, mode, interval, power)."""
+        cam = self._camera(request)
+        if cam.type != "ring":
+            raise web.HTTPNotFound(text="not a Ring camera")
+        try:
+            return web.json_response(await self.app.ha_cameras.status(cam))
+        except LookupError as err:
+            raise web.HTTPServiceUnavailable(text=str(err)) from err
 
     async def camera_check(self, request: web.Request) -> web.Response:
         """Open the camera's stream once and report ffmpeg's view (diagnosis button)."""

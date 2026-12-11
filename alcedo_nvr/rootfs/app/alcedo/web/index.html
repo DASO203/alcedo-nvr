@@ -595,6 +595,10 @@ function liveError(img, text) {
   el.textContent = text;
 }
 function stopTiles(root) { $$("img[data-live]", root || document).forEach(img => { const ws = img._ws; img._ws = null; if (ws) ws.close(); }); }
+function agoText(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(ts * 1000).toLocaleString();
+}
 function tileHtml(c, live) {
   const cap = CAPTURE[c.capture] || CAPTURE.both;
   const online = c.online === true ? "ok" : c.online === false ? "bad" : "";
@@ -602,6 +606,7 @@ function tileHtml(c, live) {
   return `<article class="tile${c.active_event ? " alarm" : ""}" data-cam="${esc(c.id)}" data-mode="${isLive ? "live" : "still"}">
     <img ${isLive ? `data-live="${liveUrl(c, 960)}"` : `data-snap${c.fast_picture ? " data-fast" : ""}`} src="${LAST_PIC[c.id] || store.get("pic." + c.id, "") || snapUrl(c, false, TILE_WIDTH)}" alt="" onerror="this.style.opacity=0">
     ${!isLive && c.picture_error ? `<div class="live-err">No picture: ${esc(c.picture_error)}</div>` : ""}
+    ${!isLive && !c.picture_error && c.picture_at && Date.now() / 1000 - c.picture_at > 90 ? `<div class="live-err" style="background:rgba(0,0,0,.55)">Picture from ${esc(agoText(c.picture_at))}</div>` : ""}
     <div class="shade"></div>
     <div class="top">${c.active_event ? `<span class="badge alarm">● Event</span>` : ""}${isLive ? `<span class="badge live">LIVE</span>` : ""}
       ${(c.masks_active || []).length ? `<span class="badge mask">${icon("mask")} ${c.masks_active.length}</span>` : ""}
@@ -1105,6 +1110,10 @@ async function settingsTab(cam, body, sheet) {
       ${cam.type === "ring" ? "" : `<div class="row"><div class="ico blue">${icon("move")}</div><div class="grow"><b>Pan / tilt (PTZ)</b>
         <span class="muted small">${cam.type === "reolink" ? "Detected automatically for Reolink." : cam.type === "instar" ? "INSTAR: switch on if the camera can pan / tilt." : "Only for Reolink and INSTAR."}</span></div>
         <div class="seg" id="ptz-mode">${["auto", "on", "off"].map(m => `<button data-m="${m}" class="${(extra.ptz || "auto") === m ? "on" : ""}">${{ auto: "Auto", on: "On", off: "Off" }[m]}</button>`).join("")}</div></div>`}
+      ${cam.type === "ring" ? `<div class="row"><div class="ico blue">${icon("cam")}</div><div class="grow"><b>Power supply</b>
+        <span class="muted small">Mains: Alcedo keeps the picture current (ring-mqtt every 10 s, else from the stream). Battery: the picture of the last motion – the camera is not woken.</span>
+        <div class="faint small" id="ring-info" style="margin-top:4px">ring-mqtt: checking …</div></div>
+        <div class="seg" id="ring-power">${[["auto", "Auto"], ["mains", "Mains"], ["battery", "Battery"]].map(([m, t]) => `<button data-m="${m}" class="${(extra.wired == null ? "auto" : extra.wired ? "mains" : "battery") === m ? "on" : ""}">${t}</button>`).join("")}</div></div>` : ""}
       <div class="row"><div class="ico blue">${icon("cam")}</div><div class="grow"><b>Check stream</b>
         <span class="muted small">Opens the camera's video stream once, like a recording – and shows what went wrong if it fails.</span>
         <div id="check-out"></div></div><button class="btn s" id="check-stream">Check</button></div>
@@ -1115,6 +1124,20 @@ async function settingsTab(cam, body, sheet) {
   if (managed) bindSettings(body, s);
   let ptzMode = extra.ptz || "auto";
   $$("#ptz-mode button", body).forEach(b => { b.onclick = () => { ptzMode = b.dataset.m; $$("#ptz-mode button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+  const powerOf = w => w == null ? "auto" : w ? "mains" : "battery";
+  let power = powerOf(extra.wired);
+  $$("#ring-power button", body).forEach(b => { b.onclick = () => { power = b.dataset.m; $$("#ring-power button", body).forEach(x => x.classList.toggle("on", x === b)); }; });
+  if (cam.type === "ring") api(`ui/cameras/${enc(cam.id)}/ring`).then(r => {
+    const el = $("#ring-info", body); if (!el) return;
+    const age = r.snapshot_time ? Math.max(0, Math.round(Date.now() / 1000 - r.snapshot_time)) : null;
+    const ageText = age == null ? "unknown" : age < 120 ? `${age} s ago` : age < 7200 ? `${Math.round(age / 60)} min ago` : `${Math.round(age / 3600)} h ago`;
+    const info = r.info || {};
+    el.innerHTML = !r.snapshot_entity ? "ring-mqtt: no snapshot entity found for this camera in Home Assistant"
+      : [`ring-mqtt: last snapshot ${ageText}${r.snapshot_type ? ` (${esc(r.snapshot_type)})` : ""}`,
+         r.mode ? `snapshot mode ${esc(r.mode)}` : "", r.interval ? `every ${esc(r.interval)} s` : "",
+         r.battery == null ? "power unknown" : r.battery ? `battery${r.battery_level ? ` ${esc(r.battery_level)} %` : ""}` : "mains",
+         info.wirelessSignal != null ? `Wi-Fi ${esc(info.wirelessSignal)}` : ""].filter(Boolean).join(" · ");
+  }).catch(err => { const el = $("#ring-info", body); if (el) el.textContent = `ring-mqtt: ${err.message}`; });
   $("#open-masks", body).onclick = () => maskEditor(cam, extra);
   $("#check-stream", body).onclick = async ev => {
     const btn = ev.currentTarget, out = $("#check-out", body);
@@ -1135,6 +1158,7 @@ async function settingsTab(cam, body, sheet) {
     try {
       const extraChanges = {}, payload = settingsPayload(s);
       if (ptzMode !== (extra.ptz || "auto")) extraChanges.ptz = ptzMode;
+      if (cam.type === "ring" && power !== powerOf(extra.wired)) extraChanges.wired = { auto: null, mains: true, battery: false }[power];
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: payload });
       if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
       sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);
