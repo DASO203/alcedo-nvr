@@ -144,7 +144,7 @@ class Retention:
         if over_share > freed:
             events = await self._store.oldest(EVENTS_PER_RUN)
             for event in events:
-                await self._delete_event(event)
+                await self._delete_event(event, force=True)
             if events:
                 _LOGGER.info(
                     "Alcedo uses %.1f GB, more than its share (%s%% of the disk): "
@@ -186,8 +186,8 @@ class Retention:
             )
         return freed
 
-    async def _delete_event(self, event: dict) -> None:
-        if self.archive is not None and await self.archive.retire(event):
+    async def _delete_event(self, event: dict, force: bool = False) -> None:
+        if self.archive is not None and await self.archive.retire(event, force):
             # the media is at an export target: only the local files go, the alarm stays
             self.deleted_events += 1
             return

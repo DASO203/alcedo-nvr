@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.16 - 2026-12-11
+
+- **"Keep recordings" decides where an alarm is played from**:
+  - Within the days set there, alarms stay here and are played locally (as they are exported right away when an export is set up - an off-site copy at once).
+  - Afterwards they are **only kept at the export target** and played from there. An alarm not at every export target yet - the export was switched on later, an upload failed, the integration was away - is **exported then** (pCloud: the integration uploads it, needs integration 0.9.6). Until every target has it, it stays local and Alcedo tries again every 3 hours.
+  - Without an export target alarms are deleted after these days, as before. When the disk is full, alarms that are at an export target lose their local copy at once, the others are deleted.
+  - The switch "Only at the export target - right away" (formerly "Keep alarms only at the export target") deletes the local copy as soon as everything arrived, without waiting for the end of "Keep recordings".
+- Continuous recordings (24/7) are not exported - they are deleted after "Keep recordings" as before.
+
 ## 0.9.15 - 2026-12-11
 
 - **Fix: clips no longer start with a different scene.** A recording segment was taken to last until the next one began. After a gap - a recorder restart, a privacy zone switching on or off, and on a Ring after every recording on demand - the segment *before* the gap was thought to reach up to the alarm and was put at the start of its clip: the video showed a scene from minutes or hours earlier. Alcedo now uses the moment each segment was last written to: a segment that ended before the alarm stays out. If the stream did not start in time, the alarm keeps its pictures instead of an unrelated clip. (In existing clips the wrong part stays - new alarms are right.)

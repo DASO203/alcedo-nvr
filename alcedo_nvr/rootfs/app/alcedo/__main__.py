@@ -143,7 +143,11 @@ class AlcedoApp:
         )
         self.retention = Retention(cfg, self.store)
         self.archive = Archive(
-            cfg, self.store, self.api.publish, lambda: {c.id: c.name for c in cfg.cameras}
+            cfg,
+            self.store,
+            self.api.publish,
+            lambda: {c.id: c.name for c in cfg.cameras},
+            self.exporter,
         )
         self.retention.archive = self.archive
         self.events._archive = self.archive

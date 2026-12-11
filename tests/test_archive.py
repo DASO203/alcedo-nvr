@@ -170,3 +170,55 @@ def test_older_alarms_come_back(tmp_path, monkeypatch):
         "2026-12-02_08-27-38_Einfahrt.mp4",
         "2026-12-02_08-27-38_Einfahrt.jpg",
     ]
+
+
+def test_keep_recordings_then_only_at_the_export_target(tmp_path, monkeypatch):
+    """Within "Keep recordings" local; afterwards exported (if missing) and played from there."""
+    from alcedo.export import Exporter
+
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        cfg = _cfg(tmp_path, export_delete_local=False)
+        arch = Archive(cfg, store, lambda m: None, lambda: {}, Exporter(cfg.export))
+        event = _event(tmp_path)
+        event["exported"] = {}  # export was switched on later / failed back then
+        await store.save_raw(event)
+        assert await arch.retire(event)  # exported now, then only kept there
+        kept = await store.get(event["id"])
+        assert kept["pruned"] and kept["archive"]["local"] == ["2026-12-02_08-27-38_Einfahrt.mp4"]
+        assert (tmp_path / "export/2026-12-02_08-27-38_Einfahrt.mp4").exists()
+        assert not Path(event["clip_path"]).exists()
+        store.close()
+
+    asyncio.run(run())
+
+
+def test_retention_waits_for_pcloud_and_keeps_failed_exports(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+    sent = []
+
+    class Failing:
+        async def export(self, camera, day, files):
+            return {"local": "PermissionError: read-only"}
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        cfg = _cfg(tmp_path, export_delete_local=False)
+        arch = Archive(cfg, store, sent.append, lambda: {}, Failing())
+        arch.set_pcloud_mode("confirmed")
+        event = _event(tmp_path)
+        event["exported"] = {}
+        await store.save_raw(event)
+        assert await arch.retire(event)  # handled: not deleted
+        kept = await store.get(event["id"])
+        assert not kept.get("pruned") and Path(event["clip_path"]).exists()
+        assert sent and sent[0]["type"] == "archive_upload"  # pCloud asked from the integration
+        assert await arch.retire(kept)  # tried a moment ago: nothing new
+        assert len(sent) == 1
+        # disk full: an alarm that is nowhere else is deleted as before
+        assert not await arch.retire(kept, force=True)
+        store.close()
+
+    asyncio.run(run())

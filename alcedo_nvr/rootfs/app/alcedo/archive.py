@@ -49,6 +49,7 @@ THUMB_WIDTH = 480
 CHUNK = 256 * 1024
 ASK_TIMEOUT = 20  # s: the integration answers pCloud questions within this
 IMPORT_EVERY = 6 * 3600  # s
+RETRY_EXPORT = 3 * 3600  # s: a missing export at the end of the retention is tried again
 # "2026-12-02_08-27-38_Einfahrt.mp4", duplicates "..._2.jpg"
 _NAME = re.compile(
     r"^(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})_(?P<camera>.+?)(?:_(?P<n>\d+))?\.(?P<ext>mp4|jpg)$"
@@ -114,7 +115,9 @@ class Archive:
         store: Any,
         publish: Callable[[dict[str, Any]], None],
         camera_names: Callable[[], dict[str, str]],
+        exporter: Any = None,
     ) -> None:
+        self._exporter = exporter  # exports what is missing at the end of the retention
         self._cfg = cfg
         self._export = cfg.export
         self._store = store
@@ -219,7 +222,10 @@ class Archive:
         archive = dict(event.get("archive") or {})
         archive[target] = [str(p) for p in paths]
         event["archive"] = archive
-        event = await self._maybe_prune(event)
+        if event.get("retire_pending") and all(t in archive for t in self.expected(event)):
+            event = await self._retire_now(event)
+        else:
+            event = await self._maybe_prune(event)
         await self._store.save_raw(event)
         self._publish({"type": "event_update", "event": event})
         return event
@@ -257,10 +263,61 @@ class Archive:
         )
         return event
 
-    async def retire(self, event: dict[str, Any]) -> bool:
-        """Retention time over: delete local files but keep the alarm if it is archived."""
-        if not event.get("archive"):
+    async def retire(self, event: dict[str, Any], force: bool = False) -> bool:
+        """Retention time over ("Keep recordings"): from now on only at the export target.
+
+        Before the local copy goes, every export target must have the alarm:
+        a missing export (export switched on later, a failed upload, the
+        integration was away) is done now; pCloud is asked from the integration.
+        Until all targets have it, the alarm stays local (tried again every few
+        hours). True: handled here - the retention must not delete the alarm.
+        ``force`` (the disk is full): what is archived somewhere is pruned at once.
+        """
+        expected = self.expected(event) if self.exported_files(event) else []
+        if not expected and not event.get("archive"):
+            return False  # nothing is exported: deleted as before
+        archive = dict(event.get("archive") or {})
+        missing = [t for t in expected if t not in archive]
+        if missing and not force:
+            if time.time() - float(event.get("retire_tried") or 0) < RETRY_EXPORT:
+                return True  # tried a short while ago
+            event["retire_tried"] = time.time()
+            event = await self._export_missing(event, [t for t in missing if t != "pcloud"])
+            if "pcloud" in missing:
+                # the integration uploads it and reports back (uploaded() prunes then)
+                event["retire_pending"] = True
+                self._publish({"type": "archive_upload", "event": event})
+            archive = event.get("archive") or {}
+            if any(t not in archive for t in expected):
+                await self._store.save_raw(event)
+                return True  # stays local until every target has it
+        if not archive:
             return False
+        event = await self._retire_now(event)
+        return True
+
+    async def _export_missing(self, event: dict[str, Any], targets: list[str]) -> dict[str, Any]:
+        """Export an alarm now (at the end of "Keep recordings") to the targets it lacks."""
+        if not targets or self._exporter is None:
+            return event
+        files = [Path(p) for p in self.exported_files(event)]
+        results = await self._exporter.export(event["camera"], "", files)
+        names = [f.name for f in files]
+        archive = dict(event.get("archive") or {})
+        exported = dict(event.get("exported") or {})
+        for target, result in results.items():
+            exported[target] = result
+            if result == "ok":
+                archive[target] = names
+        event["archive"], event["exported"] = archive, exported
+        if results:
+            _LOGGER.info("Event %s exported at the end of its retention: %s", event["id"], results)
+        return event
+
+    async def _retire_now(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Delete the local copies, keep the alarm (played from the export target)."""
+        event.pop("retire_pending", None)
+        event.pop("retire_tried", None)
         if not event.get("pruned"):
             event = await self.prune(event)
         for key in ("snapshot_path",):
@@ -271,7 +328,7 @@ class Archive:
                     await asyncio.to_thread(Path(path).unlink, True)
         event["pruned"] = True
         await self._store.save_raw(event)
-        return True
+        return event
 
     @staticmethod
     async def thumb(path: str) -> Path | None:

@@ -915,7 +915,7 @@ async function storageSettings() {
       : `<div class="note warn small">Alcedo may not change its app options on this system. Change them in the app's Configuration tab.</div>`}
     <div class="group"><div class="label">Recordings</div>
       <div class="two">
-        ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"')}
+        ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"', "Alarms stay here this long. Afterwards they are only kept at the export target (exported then if still missing) and played from there.")}
         ${field("max_storage_percent", "Alcedo may use at most (% of the disk)", 'type="number" min="10" max="98"')}
         ${field("pre_seconds", "Seconds before an alarm", 'type="number" min="0" max="60"')}
         ${field("post_seconds", "Seconds after an alarm", 'type="number" min="2" max="120"')}
@@ -943,7 +943,7 @@ async function storageSettings() {
         <div class="glass list" data-when-tls style="margin-top:10px">${toggle("remote_tls_verify", "Check the server certificate", "Switch off only for a NAS with a self-signed certificate in your own network.")}</div>
       </div>
       <div class="glass list" style="margin-top:10px">
-        ${toggle("export_delete_local", "Keep alarms only at the export target", "Deletes an alarm's local videos and pictures once they arrived at every export target – the folder, the server and pCloud (via the Alcedo NVR integration). The alarm stays in the list and is played from there. A small picture stays here.")}
+        ${toggle("export_delete_local", "Only at the export target – right away", "Off: alarms stay here for \"Keep recordings\" days, then only at the export target. On: the local copy is deleted as soon as the alarm arrived at every export target – the folder, the server and pCloud (via the Alcedo NVR integration). Either way the alarm stays in the list and is played from there.")}
       </div>
       <div class="faint small" id="st-archive" style="margin-top:6px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">

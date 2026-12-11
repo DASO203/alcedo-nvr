@@ -14,7 +14,7 @@ configuration:
     description: Aufnahmen und Ereignisse. /media/... verwenden, damit Home Assistant die Clips lesen kann.
   retention_days:
     name: Aufbewahrung (Tage)
-    description: Ältere Ereignisse und Daueraufnahmen werden gelöscht.
+    description: Ältere Daueraufnahmen werden gelöscht. Ältere Alarme bleiben nur noch am Exportziel (fehlende werden dann exportiert) und werden von dort abgespielt - ohne Exportziel werden sie gelöscht.
   max_storage_percent:
     name: Max. Plattenbelegung (%)
     description: Darüber werden zuerst die ältesten Aufnahmen, dann die ältesten Ereignisse gelöscht.
@@ -63,8 +63,8 @@ configuration:
   export_remote:
     name: Export per SFTP / FTPS / FTP
   export_delete_local:
-    name: Alarme nur am Exportziel behalten
-    description: Löscht die lokalen Videos und Bilder eines Alarms, sobald sie an jedem Exportziel angekommen sind (Ordner, Server, pCloud). Der Alarm bleibt in der Liste und wird vom Exportziel abgespielt.
+    name: Sofort nur am Exportziel
+    description: Aus - Alarme bleiben die eingestellten Tage lokal, danach nur noch am Exportziel. An - die lokale Kopie wird gelöscht, sobald der Alarm an jedem Exportziel angekommen ist (Ordner, Server, pCloud). In beiden Fällen bleibt der Alarm in der Liste und wird vom Exportziel abgespielt.
   remote_protocol:
     name: Protokoll
     description: sftp (empfohlen), webdav (z. B. Nextcloud, Synology, QNAP), ftps (verschlüsselt) oder ftp (unverschlüsselt, nur im lokalen Netz).
