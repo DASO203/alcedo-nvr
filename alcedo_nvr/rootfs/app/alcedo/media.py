@@ -193,6 +193,53 @@ async def check_stream(url: str, timeout: float = 45) -> dict:
     }
 
 
+async def check_quality(url: str, seconds: int = 15) -> dict:
+    """Read the stream like the recorder (copy, no decoding) and count what got lost.
+
+    Blocky, smeared recordings while the camera's own app looks fine almost
+    always mean the stream did not arrive completely (the app switches to a
+    smaller stream on a weak connection - the recording does not).
+    """
+    args = [
+        FFMPEG, "-hide_banner", "-loglevel", "info", "-nostdin",
+        "-rtsp_transport", "tcp", "-timeout", "20000000",
+        "-i", url, "-t", str(seconds), "-map", "0:v:0", "-c", "copy", "-f", "null", "-",
+    ]  # fmt: skip
+    proc = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), seconds + 45)
+    except TimeoutError:
+        proc.kill()
+        return {"ok": False, "reason": f"the stream did not deliver {seconds} s"}
+    return quality_report(err.decode(errors="replace"), seconds)
+
+
+def quality_report(text: str, seconds: int) -> dict:
+    """Frames, lost packets and bitrate from ffmpeg's output (see check_quality)."""
+    lost = 0
+    for m in re.finditer(r"missed (\d+) packets", text):
+        lost += int(m.group(1))
+    problems = len(re.findall(r"(?i)corrupt|non[- ]monoton|invalid nal|error while", text))
+    frames = [int(m.group(1)) for m in re.finditer(r"frame=\s*(\d+)", text)]
+    rates = re.findall(r"bitrate=\s*([\d.]+)kbits/s", text)
+    fps_m = re.search(r"Video:.*?(\d+(?:\.\d+)?) fps", text)
+    expected = float(fps_m.group(1)) * seconds if fps_m else None
+    got = frames[-1] if frames else 0
+    ratio = got / expected if expected else None
+    ok = lost == 0 and problems == 0 and (ratio is None or ratio > 0.9)
+    return {
+        "ok": ok,
+        "seconds": seconds,
+        "frames": got,
+        "expected_frames": round(expected) if expected else None,
+        "lost_packets": lost,
+        "problems": problems,
+        "kbits": float(rates[-1]) if rates else None,
+    }
+
+
 def ffmpeg_redacted(args: list[str]) -> str:
     """Command line for logs without credentials in URLs."""
     out = []
@@ -422,13 +469,36 @@ async def scale_jpeg(data: bytes, width: int = 768) -> bytes:
     return out or data
 
 
-async def build_clip(segments: list[Segment], target: Path) -> bool:
-    """Concatenate segments into one MP4 without re-encoding."""
+def clip_listing(segments: list[Segment], start: float | None, end: float | None) -> str:
+    """ffmpeg concat list - cut to [start, end] (inpoint / outpoint).
+
+    Segments are whole (10 s by default): without the cut a clip began up to a
+    segment before the alarm's pre-roll and showed an earlier moment than its
+    picture. With stream copy the cut lands on the key frame before the in
+    point - a second or two of extra lead at most.
+    """
+    lines = []
+    for index, seg in enumerate(segments):
+        lines.append(f"file '{seg.path.as_posix()}'")
+        if index == 0 and start is not None and start - seg.start > 0.5:
+            lines.append(f"inpoint {start - seg.start:.2f}")
+        if index == len(segments) - 1 and end is not None and end > seg.start:
+            lines.append(f"outpoint {end - seg.start:.2f}")
+    return "\n".join(lines) + "\n"
+
+
+async def build_clip(
+    segments: list[Segment],
+    target: Path,
+    start: float | None = None,
+    end: float | None = None,
+) -> bool:
+    """Concatenate segments into one MP4 without re-encoding (cut to [start, end])."""
     if not segments:
         return False
     await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
     listing = target.with_suffix(".txt")
-    lines = "".join(f"file '{s.path.as_posix()}'\n" for s in segments)
+    lines = clip_listing(segments, start, end)
     await asyncio.to_thread(listing.write_text, lines, "utf-8")
     tmp = target.with_suffix(".part.mp4")
     args = [
@@ -446,6 +516,8 @@ async def build_clip(segments: list[Segment], target: Path) -> bool:
         str(listing),
         "-c",
         "copy",
+        "-avoid_negative_ts",
+        "make_zero",  # the lead before the in point starts at 0
         "-movflags",
         "+faststart",
         str(tmp),

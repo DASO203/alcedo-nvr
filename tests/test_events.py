@@ -161,7 +161,7 @@ def test_on_demand_clip_although_the_stream_starts_late(tmp_path: Path, monkeypa
         t = started["at"]  # first segments only after the 2 s post time (stream starting)
         return [Segment(t + 2.5, tmp_path / "a.mp4"), Segment(t + 3.5, tmp_path / "b.mp4")]
 
-    async def build(chosen, target):
+    async def build(chosen, target, start=None, end=None):
         clips.append([s.path.name for s in chosen])
         return True
 

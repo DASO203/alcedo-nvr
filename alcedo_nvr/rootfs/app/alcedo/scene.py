@@ -207,6 +207,8 @@ class SceneWatch:
             "-nostdin",
             "-rtsp_transport",
             "tcp",
+            "-skip_frame",
+            "nokey",  # key frames only (every 1-4 s): a fraction of the decoding work
             "-i",
             self._url,
             "-an",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.17 - 2026-12-12
+
+- **Clips start at the alarm**: a clip was put together from whole recording segments (10 s each) and so began up to a segment before the alarm's pre-roll - the video showed an earlier moment than its picture (e.g. picture 4:51, video from 4:49). Clips are now cut to *pre-roll ... post-roll* (without re-encoding: the cut lands on the key frame just before, a second or two of lead at most). Recordings played from the timeline are cut the same way.
+- **Recording test in "Check stream"**: after the stream opened, Alcedo records 15 seconds like the recorder (copied, nothing decoded) and reports pictures received, lost packets and the bitrate. Blocky, smeared recordings while the camera's own app looks fine almost always mean the stream does not arrive completely - the camera app switches to a smaller stream on a weak connection, a recording does not. The test then says what helps (cable, repeater, lower main stream bitrate).
+- The privacy-zone scene check decodes key frames only (a fraction of the CPU on small machines).
+
 ## 0.9.16 - 2026-12-11
 
 - **"Keep recordings" decides where an alarm is played from**:

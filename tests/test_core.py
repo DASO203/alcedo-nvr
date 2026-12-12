@@ -691,3 +691,21 @@ def test_segment_before_a_gap_stays_out_of_the_clip(tmp_path):
     assert [s.start for s in chosen] == [4600, 4610]
     # the stream of the new session never started: no clip of the old one either
     assert select_segments(segs[:2], 4595, 4700, include_last=True) == []
+
+
+def test_clip_is_cut_to_the_alarm():
+    """Whole 10 s segments, cut to pre-roll .. post-roll (the clip no longer starts early)."""
+    from alcedo.media import clip_listing, quality_report
+
+    segs = [Segment(t, Path(f"/s/{t}.mp4")) for t in (100, 110, 120)]
+    text = clip_listing(segs, 107.0, 125.5)
+    assert "inpoint 7.00" in text and "outpoint 5.50" in text
+    assert clip_listing(segs, 100.2, None).count("inpoint") == 0  # nothing to cut
+    good = quality_report(
+        "Video: h264, 1920x1080, 20 fps\nframe=  300 fps= 20 bitrate=4096.0kbits/s", 15
+    )
+    assert good["ok"] and good["kbits"] == 4096.0
+    bad = quality_report(
+        "Video: h264, 20 fps\n[rtsp] RTP: missed 12 packets\nRTP: missed 3 packets\nframe=  180", 15
+    )
+    assert not bad["ok"] and bad["lost_packets"] == 15 and bad["frames"] == 180

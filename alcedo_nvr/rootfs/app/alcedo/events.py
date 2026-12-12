@@ -416,21 +416,20 @@ class EventManager:
             await asyncio.sleep(1)
         if cam.record != "off":
             segments = await asyncio.to_thread(list_segments, self.segments_dir(cam.id))
+            clip_from = event.start - self._cfg.pre_seconds
             if on_demand_cam:
                 # everything the on-demand recorder wrote for this event (it began late)
-                chosen = select_segments(
-                    segments, event.start - self._cfg.pre_seconds, time.time(), include_last=True
-                )
+                clip_to = None
+                chosen = select_segments(segments, clip_from, time.time(), include_last=True)
             else:
-                chosen = select_segments(
-                    segments, event.start - self._cfg.pre_seconds, event.end + post
-                )
+                clip_to = event.end + post
+                chosen = select_segments(segments, clip_from, clip_to)
             folder = self._event_dir(event)
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
             target = await asyncio.to_thread(
                 unique_path, folder, file_stem(event.start, cam.name), ".mp4"
             )
-            if await build_clip(chosen, target):
+            if await build_clip(chosen, target, clip_from, clip_to):
                 event.clip = str(target)
         if series is not None:
             await asyncio.wait({series}, timeout=30)

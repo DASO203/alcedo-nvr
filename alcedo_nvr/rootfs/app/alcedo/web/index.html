@@ -595,6 +595,16 @@ function liveError(img, text) {
   el.textContent = text;
 }
 function stopTiles(root) { $$("img[data-live]", root || document).forEach(img => { const ws = img._ws; img._ws = null; if (ws) ws.close(); }); }
+function qualityHtml(q) {
+  if (q.reason) return `<div class="note bad small" style="margin-top:6px"><b>Recording test:</b> ${esc(q.reason)}</div>`;
+  const rate = q.kbits ? ` · ${(q.kbits / 1000).toFixed(1)} Mbit/s` : "";
+  const frames = q.expected_frames ? `${q.frames} of ${q.expected_frames} pictures` : `${q.frames} pictures`;
+  const bad = q.lost_packets || q.problems || (q.expected_frames && q.frames < 0.9 * q.expected_frames);
+  return `<div class="note ${bad ? "bad" : ""} small" style="margin-top:6px"><b>Recording test (${q.seconds} s):</b> ${frames}${rate}`
+    + (q.lost_packets ? ` · <b>${q.lost_packets} lost packets</b>` : " · nothing lost") + (q.problems ? ` · ${q.problems} damaged parts` : "")
+    + (bad ? `<br>The stream does not arrive completely – that is what makes recordings blocky and smeared, even if the camera's own app looks fine (it switches to a smaller stream). Connect the camera by cable, move it closer to the router / a repeater, or lower the bitrate of its main stream in the camera's app (e.g. Reolink: Settings › Display › Bitrate).` : "")
+    + `</div>`;
+}
 function agoText(ts) {
   const s = Math.max(0, Date.now() / 1000 - ts);
   return s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(ts * 1000).toLocaleString();
@@ -1155,13 +1165,14 @@ async function settingsTab(cam, body, sheet) {
   $("#check-stream", body).onclick = async ev => {
     const btn = ev.currentTarget, out = $("#check-out", body);
     btn.disabled = true;
-    out.innerHTML = `<div class="muted small" style="margin-top:6px">Opening the stream – this can take up to 45 seconds (Ring starts it first) …</div>`;
+    out.innerHTML = `<div class="muted small" style="margin-top:6px">Opening the stream and recording 15 s as a test – this can take up to a minute (Ring starts it first) …</div>`;
     try {
       const r = await api(`ui/cameras/${enc(cam.id)}/check`, { method: "POST" });
       out.innerHTML = `<div class="note ${r.ok ? "" : "bad"} small" style="margin-top:6px">${r.ok
           ? `<b>Works</b> – first picture after ${r.seconds} s${r.video ? `<br><span class="faint">${esc(r.video)}</span>` : ""}`
           : `<b>No picture:</b> ${esc(r.reason)}`}
         <div class="faint small" style="margin-top:4px">Stream: ${esc(r.stream || "")}</div></div>
+        ${r.quality ? qualityHtml(r.quality) : ""}
         ${r.log.length ? `<details style="margin-top:6px"><summary class="muted small">ffmpeg output (for support)</summary><pre class="log">${esc(r.log.join("\n"))}</pre></details>` : ""}`;
     } catch (err) { out.innerHTML = `<div class="note bad small" style="margin-top:6px">${esc(err.message)}</div>`; }
     btn.disabled = false;

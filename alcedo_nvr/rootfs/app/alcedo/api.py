@@ -21,7 +21,7 @@ from .builtin_ai import SupervisorError
 from .config import LlmConfig, parse_options, redact
 from .export import Exporter
 from .llm import LlmReviewer
-from .media import check_stream, scale_jpeg
+from .media import check_quality, check_stream, scale_jpeg
 from .ollama import RECOMMENDED, check_server, discover
 from .probe import ProbeError, probe_camera, reolink_https
 from .ptz import PtzError
@@ -552,6 +552,10 @@ class Api:
         _LOGGER.info(
             "Stream check %s: %s %s", cam.name, "ok" if result["ok"] else "failed", result["reason"]
         )
+        if result["ok"]:
+            # 15 s like the recorder: does the stream arrive completely?
+            result["quality"] = await check_quality(url)
+            _LOGGER.info("Stream quality %s: %s", cam.name, result["quality"])
         return web.json_response(
             {
                 **result,

@@ -474,7 +474,7 @@ class AlcedoApp:
             return target
         segments = await asyncio.to_thread(list_segments, self.events.segments_dir(cam.id))
         chosen = select_segments(segments, start, start + duration)
-        if not await build_clip(chosen, target):
+        if not await build_clip(chosen, target, start, start + duration):
             raise FileNotFoundError("no recording at this time")
         return target
 
