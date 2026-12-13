@@ -681,7 +681,7 @@ def test_segment_before_a_gap_stays_out_of_the_clip(tmp_path):
 
     def seg(start, written):
         path = tmp_path / f"{start}.mp4"
-        path.write_bytes(b"x")
+        path.write_bytes(b"x" * 5000)  # holds pictures
         os.utime(path, (written, written))
         return Segment(start, path)
 
@@ -709,3 +709,25 @@ def test_clip_is_cut_to_the_alarm():
         "Video: h264, 20 fps\n[rtsp] RTP: missed 12 packets\nRTP: missed 3 packets\nframe=  180", 15
     )
     assert not bad["ok"] and bad["lost_packets"] == 15 and bad["frames"] == 180
+
+
+def test_segments_without_pictures_stay_out(tmp_path):
+    """A segment with only the MP4 header (stream stopped at once) broke the whole clip."""
+    from alcedo.media import why_no_clip
+
+    def seg(start, size):
+        path = tmp_path / f"{start}.mp4"
+        path.write_bytes(b"x" * size)
+        return Segment(start, path)
+
+    segs = [seg(100, 50_000), seg(110, 50_000), seg(120, 900)]
+    assert [s.start for s in select_segments(segs, 105, 125, include_last=True)] == [100, 110]
+    assert "nothing" in why_no_clip([], 0, 10, 20)
+    assert "gap" in why_no_clip(segs, 50, 60, 130)
+
+
+def test_running_segment_is_used_when_it_does_not_close(tmp_path):
+    """Rare key frames: the segment holding the alarm is still open - use it as written."""
+    segs = [Segment(t, tmp_path / f"{t}.mp4") for t in (0, 60)]
+    assert select_segments(segs, 70, 90) == []  # old behaviour: no video at all
+    assert [s.start for s in select_segments(segs, 70, 90, include_last=True)] == [60]

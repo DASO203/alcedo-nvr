@@ -18,7 +18,14 @@ from typing import Any
 from .config import AppConfig, CameraConfig
 from .export import Exporter
 from .llm import LlmReviewer
-from .media import Recorder, build_clip, list_segments, scale_jpeg, select_segments
+from .media import (
+    Recorder,
+    build_clip,
+    list_segments,
+    scale_jpeg,
+    select_segments,
+    why_no_clip,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,6 +37,10 @@ ON_DEMAND_MIN_SECONDS = 30
 ON_DEMAND_START_LIMIT = 60
 SERIES_MAX = 10  # pictures per alarm (capture images / both)
 SERIES_INTERVAL = 1.0
+# a running recorder: wait at most this long for the segment holding the alarm's
+# end to be closed (copied streams cut segments at key frames only - a camera with
+# rare key frames writes segments much longer than segment_seconds)
+CLOSE_WAIT_SECONDS = 120
 SnapshotFn = Callable[[CameraConfig], Awaitable[bytes]]
 Publisher = Callable[[dict[str, Any]], None]
 
@@ -267,6 +278,24 @@ class EventManager:
                 return segment.start
         return None
 
+    async def _segment_closed(self, camera_id: str, until: float) -> bool:
+        """Wait until a segment started after *until* (the one holding it is closed)."""
+        await asyncio.sleep(max(0.0, until - time.time()) + 2)
+        deadline = time.time() + CLOSE_WAIT_SECONDS
+        while True:
+            segments = await asyncio.to_thread(list_segments, self.segments_dir(camera_id))
+            if segments and segments[-1].start > until:
+                return True
+            if time.time() >= deadline:
+                _LOGGER.info(
+                    "Camera %s: the recording segment is still open %d s after the alarm"
+                    " - rare key frames? The clip uses it as written so far",
+                    camera_id,
+                    CLOSE_WAIT_SECONDS,
+                )
+                return False
+            await asyncio.sleep(2)
+
     def segments_dir(self, camera_id: str) -> Path:
         return self.storage / "segments" / camera_id
 
@@ -407,8 +436,12 @@ class EventManager:
                 break
         event.end = event.last_seen
         self._active.pop(cam.id, None)
-        # wait until the segment that contains end+post is closed
-        await asyncio.sleep(post + self._cfg.segment_seconds + 2)
+        closed = True
+        if on_demand_cam or cam.record == "off":
+            await asyncio.sleep(post + self._cfg.segment_seconds + 2)
+        else:
+            # wait until the segment that contains end+post is closed: a later one began
+            closed = await self._segment_closed(cam.id, event.end + post)
         on_demand = self._on_demand.pop(cam.id, None) if cam.id not in self._active else None
         if on_demand is not None:
             await on_demand.stop()  # all segments are complete now
@@ -420,10 +453,22 @@ class EventManager:
             if on_demand_cam:
                 # everything the on-demand recorder wrote for this event (it began late)
                 clip_to = None
-                chosen = select_segments(segments, clip_from, time.time(), include_last=True)
+                chosen = await asyncio.to_thread(
+                    select_segments, segments, clip_from, time.time(), include_last=True
+                )
             else:
                 clip_to = event.end + post
-                chosen = select_segments(segments, clip_from, clip_to)
+                # still running after the wait: use it as it is (fragmented MP4 is
+                # readable while written) instead of no video at all
+                chosen = await asyncio.to_thread(
+                    select_segments, segments, clip_from, clip_to, include_last=not closed
+                )
+            if not chosen:
+                _LOGGER.warning(
+                    "Event %s: no video - %s",
+                    event.id,
+                    why_no_clip(segments, clip_from, clip_to or time.time(), time.time()),
+                )
             folder = self._event_dir(event)
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
             target = await asyncio.to_thread(

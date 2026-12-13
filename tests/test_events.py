@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "alcedo_nvr" / "rootfs" / "app"))
 
@@ -219,3 +220,56 @@ def test_on_demand_counts_from_the_first_picture(tmp_path: Path, monkeypatch):
     manager.storage = tmp_path
     assert manager._first_video("klingel", 100.0) == 115.0
     assert manager._first_video("klingel", 120.0) is None
+
+
+def test_clip_waits_for_long_segments(tmp_path: Path, monkeypatch):
+    """A copied stream with rare key frames: the clip waits until its segment is closed."""
+    from alcedo.media import Segment
+
+    calls = {"n": 0}
+
+    def segments(_folder):
+        calls["n"] += 1
+        now = time.time()
+        # the segment holding the alarm closes only on the 3rd look
+        base = [Segment(now - 100, tmp_path / "a.mp4"), Segment(now - 40, tmp_path / "b.mp4")]
+        return base + ([Segment(now + 1, tmp_path / "c.mp4")] if calls["n"] >= 3 else [])
+
+    clips = []
+
+    async def build(chosen, target, start=None, end=None):
+        clips.append([s.path.name for s in chosen])
+        return True
+
+    async def fast_sleep(_s):
+        await real_sleep(0)
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(events_mod, "list_segments", segments)
+    monkeypatch.setattr(events_mod, "build_clip", build)
+
+    async def run():
+        cfg = parse_options(
+            {
+                "cameras": [{"name": "Hof", "rtsp_main": "rtsp://cam/main"}],
+                "storage_path": str(tmp_path / "store"),
+                "post_seconds": 1,
+                "pre_seconds": 1,
+                "export_local": False,
+            }
+        )
+        reviewer = FakeReviewer(True)
+        reviewer.enabled = False
+
+        async def snapshot(cam):
+            return JPEG
+
+        mgr = EventManager(
+            cfg, EventStore(tmp_path / "e.db"), reviewer, Exporter(cfg.export), snapshot, print
+        )
+        cam = cfg.cameras[0]
+        monkeypatch.setattr(events_mod.asyncio, "sleep", fast_sleep)
+        assert await mgr._segment_closed(cam.id, time.time() - 30)
+        assert calls["n"] == 3
+
+    asyncio.run(run())

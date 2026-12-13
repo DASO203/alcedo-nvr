@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.18 - 2026-12-13
+
+- **Fix: alarms of continuously recording cameras (e.g. INSTAR, Reolink) got no video, only their picture.** The clip was put together a fixed time after the alarm - but a copied camera stream can only start a new recording segment at a key frame, so with a camera that sends key frames rarely the segment holding the alarm was still open and was left out. Alcedo now waits until that segment is closed (up to 2 minutes), and recordings write their data every 2 seconds instead of only at key frames - a running segment can be used as written so far when it does not close in time.
+- Recording segments without pictures (a stream that stopped right away) are left out - one of them made the whole clip fail ("Invalid data found", seen with Ring).
+- An alarm without video now says why in the log ("Event ...: no video - ..."): no recording at all, a gap in the recording, or segments without pictures.
+
 ## 0.9.17 - 2026-12-12
 
 - **Clips start at the alarm**: a clip was put together from whole recording segments (10 s each) and so began up to a segment before the alarm's pre-roll - the video showed an earlier moment than its picture (e.g. picture 4:51, video from 4:49). Clips are now cut to *pre-roll ... post-roll* (without re-encoding: the cut lands on the key frame just before, a second or two of lead at most). Recordings played from the timeline are cut the same way.

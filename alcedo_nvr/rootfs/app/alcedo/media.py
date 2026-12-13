@@ -70,8 +70,10 @@ def select_segments(
     switching, a Ring stream opened on demand) the segment before the gap
     ended long before the next one began, and must not slip into a clip of
     a later alarm (it showed a different scene). The last segment is only
-    returned with ``include_last`` (recorder already stopped), otherwise
-    ffmpeg may still be writing it.
+    returned with ``include_last`` (recorder stopped, or a running segment
+    that has to be used: fragmented MP4 is readable while it is written).
+    Segments without pictures (a stream that stopped at once) are left out -
+    ffmpeg cannot open them and the whole clip failed.
     """
     chosen = []
     for current, following in itertools.pairwise(segments):
@@ -79,12 +81,53 @@ def select_segments(
             current.start <= end
             and following.start > start
             and segment_end(current, following.start) > start
+            and has_pictures(current)
         ):
             chosen.append(current)
     last = segments[-1] if segments else None
-    if include_last and last and last.start <= end and segment_end(last, None) > start:
+    if (
+        include_last
+        and last
+        and last.start <= end
+        and segment_end(last, None) > start
+        and has_pictures(last)
+    ):
         chosen.append(last)
     return chosen
+
+
+MIN_SEGMENT_BYTES = 4096  # below: only the MP4 header, no picture
+
+
+def has_pictures(seg: Segment) -> bool:
+    """False for a segment that holds no picture yet (blocking stat; unknown -> True)."""
+    try:
+        return seg.path.stat().st_size >= MIN_SEGMENT_BYTES
+    except OSError:
+        return True
+
+
+def why_no_clip(segments: list[Segment], start: float, end: float, now: float) -> str:
+    """Explain in a few words why no segment was found for [start, end] (for the log)."""
+    if not segments:
+        return "no recording at all - the recorder wrote nothing (stream not delivering?)"
+    newest = segments[-1]
+    if newest.start < start - 600:
+        return f"the newest recording started {now - newest.start:.0f} s ago - recorder stalled?"
+    overlapping = [
+        s
+        for i, s in enumerate(segments)
+        if s.start <= end and (i + 1 == len(segments) or segments[i + 1].start > start)
+    ]
+    if not overlapping:
+        return f"no recording between {start:.0f} and {end:.0f} (recorder gap)"
+    if not any(has_pictures(s) for s in overlapping):
+        return "the recordings of this moment hold no pictures"
+    lengths = [b.start - a.start for a, b in itertools.pairwise(segments[-6:])]
+    return (
+        f"{len(overlapping)} recording(s) overlap but ended before the alarm "
+        f"(recent segment lengths: {', '.join(f'{x:.0f}s' for x in lengths) or '-'})"
+    )
 
 
 def segment_end(seg: Segment, next_start: float | None) -> float:
@@ -319,7 +362,10 @@ class Recorder:
             "-segment_format",
             "mp4",
             "-segment_format_options",
-            "movflags=+frag_keyframe+empty_moov+default_base_moof",
+            # a fragment at least every 2 s, not only at key frames: a camera with rare
+            # key frames otherwise left the running segment empty (only the header) -
+            # unreadable for a clip until the next key frame
+            "movflags=+frag_keyframe+empty_moov+default_base_moof:frag_duration=2000000",
             "-reset_timestamps",
             "1",
             "-strftime",
