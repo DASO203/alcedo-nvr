@@ -294,6 +294,33 @@ def ffmpeg_redacted(args: list[str]) -> str:
     return " ".join(out)
 
 
+STALL_SECONDS = 60  # a running recorder that wrote nothing this long is stuck
+STALL_CHECK_SECONDS = 10
+ON_DEMAND_START_SECONDS = 60  # Ring: the stream may need this long for its first picture
+
+
+def last_write(folder: Path) -> float | None:
+    """When the newest segment in *folder* was last written (blocking, cheap).
+
+    The folder itself changes with every new segment - only when that is
+    older, the newest segment (names sort by time) is looked at.
+    """
+    try:
+        newest_folder = folder.stat().st_mtime
+    except OSError:
+        return None
+    if time.time() - newest_folder < STALL_SECONDS:
+        return newest_folder
+    try:
+        with os.scandir(folder) as entries:
+            names = [e.name for e in entries if e.name.endswith(".mp4")]
+        if not names:
+            return None
+        return max(newest_folder, (folder / max(names)).stat().st_mtime)
+    except OSError:
+        return newest_folder
+
+
 class Recorder:
     """Keeps an ffmpeg segment recorder running for one camera."""
 
@@ -317,6 +344,8 @@ class Recorder:
         self._on_status = on_status
         self._task: asyncio.Task | None = None
         self._proc: asyncio.subprocess.Process | None = None
+        self.stalled = False  # the watchdog stopped the running ffmpeg
+        self.stalls = 0
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name=f"recorder-{self._cam_id}")
@@ -403,6 +432,31 @@ class Recorder:
             f"expr:gte(t,n_forced*{seg})",
         ]
 
+    async def _watchdog(self, proc: asyncio.subprocess.Process, since: float) -> None:
+        """Restart a recorder that runs but writes nothing.
+
+        Seen with an INSTAR after its daily restart: the new ffmpeg kept its
+        connection open, but no picture arrived and nothing was written for half
+        an hour - ffmpeg's own timeout only fires when no data comes at all.
+        Segments get data every 2 s (frag_duration), so a minute of silence
+        means the recorder is stuck.
+        """
+        limit = STALL_SECONDS + (ON_DEMAND_START_SECONDS if self._on_demand else 0)
+        while proc.returncode is None:
+            await asyncio.sleep(STALL_CHECK_SECONDS)
+            last = await asyncio.to_thread(last_write, self._folder)
+            quiet = time.time() - max(last or 0.0, since)
+            if quiet > limit and proc.returncode is None:
+                self.stalled = True
+                self.stalls += 1
+                _LOGGER.warning(
+                    "Recorder %s wrote nothing for %d s although its stream is open - restarting",
+                    self._cam_id,
+                    quiet,
+                )
+                proc.kill()
+                return
+
     async def _run(self) -> None:
         backoff = 2.0
         env = {**os.environ, "TZ": "UTC"}  # segment names are UTC
@@ -419,7 +473,13 @@ class Recorder:
                     env=env,
                 )
                 self._on_status(self._cam_id, True)
-                _, stderr = await self._proc.communicate()
+                watch = asyncio.create_task(
+                    self._watchdog(self._proc, time.time()), name=f"rec-watch-{self._cam_id}"
+                )
+                try:
+                    _, stderr = await self._proc.communicate()
+                finally:
+                    watch.cancel()
             except asyncio.CancelledError:
                 if self._proc and self._proc.returncode is None:
                     self._proc.terminate()
@@ -430,9 +490,14 @@ class Recorder:
                 raise
             self._on_status(self._cam_id, False)
             message = [ffmpeg_tail(stderr or b"", 4)]
-            _LOGGER.warning(
-                "Recorder %s stopped (%s), restarting", self._cam_id, ffmpeg_redacted([message[0]])
-            )
+            if self.stalled:
+                self.stalled = False  # the watchdog said so already
+            else:
+                _LOGGER.warning(
+                    "Recorder %s stopped (%s), restarting",
+                    self._cam_id,
+                    ffmpeg_redacted([message[0]]),
+                )
             if asyncio.get_running_loop().time() - started > 60:
                 backoff = 2.0
             await asyncio.sleep(backoff)

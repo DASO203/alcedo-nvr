@@ -731,3 +731,37 @@ def test_running_segment_is_used_when_it_does_not_close(tmp_path):
     segs = [Segment(t, tmp_path / f"{t}.mp4") for t in (0, 60)]
     assert select_segments(segs, 70, 90) == []  # old behaviour: no video at all
     assert [s.start for s in select_segments(segs, 70, 90, include_last=True)] == [60]
+
+
+def test_recorder_watchdog_restarts_a_silent_recorder(tmp_path, monkeypatch):
+    """A recorder whose stream is open but writes nothing is killed (and then restarted)."""
+    import asyncio
+    import os
+    import time as _time
+
+    from alcedo import media
+
+    old = tmp_path / "20261215T110000Z.mp4"
+    old.write_bytes(b"x" * 5000)
+    os.utime(old, (_time.time() - 600, _time.time() - 600))
+    os.utime(tmp_path, (_time.time() - 600, _time.time() - 600))
+    assert media.last_write(tmp_path) < _time.time() - 500
+
+    class Proc:
+        returncode = None
+        killed = False
+
+        def kill(self):
+            self.killed = True
+            self.returncode = -9
+
+    monkeypatch.setattr(media, "STALL_CHECK_SECONDS", 0)
+    rec = media.Recorder("cam", "rtsp://x", tmp_path, 10, lambda *_: None)
+    proc = Proc()
+    asyncio.run(rec._watchdog(proc, _time.time() - 120))
+    assert proc.killed and rec.stalled and rec.stalls == 1
+
+    # a recorder that writes is left alone
+    fresh = tmp_path / "20261215T120000Z.mp4"
+    fresh.write_bytes(b"x" * 5000)
+    assert media.last_write(tmp_path) > _time.time() - 5

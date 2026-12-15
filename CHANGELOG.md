@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.19 - 2026-12-15
+
+- **Fix: a recorder that hangs is restarted.** After a camera restarted (seen with an INSTAR at its daily restart), the new recorder kept the connection open but received no pictures and wrote nothing - for half an hour no alarm of this camera got a video ("no video - ... ended before the alarm"). ffmpeg's own timeout only fires when no data arrives at all. Alcedo now watches every recorder: one that wrote nothing for a minute (Ring: two, its stream starts slowly) is restarted, and the log says so.
+- The log no longer calls an alarm the AI did not review "reviewed in 0.0s: ALARM (0%)" - it says "not reviewed by the AI (reason) - kept as alarm".
+
 ## 0.9.18 - 2026-12-13
 
 - **Fix: alarms of continuously recording cameras (e.g. INSTAR, Reolink) got no video, only their picture.** The clip was put together a fixed time after the alarm - but a copied camera stream can only start a new recording segment at a key frame, so with a camera that sends key frames rarely the segment holding the alarm was still open and was left out. Alcedo now waits until that segment is closed (up to 2 minutes), and recordings write their data every 2 seconds instead of only at key frames - a running segment can be used as written so far when it does not close in time.

@@ -379,14 +379,22 @@ class EventManager:
             verdict = await self._reviewer.review(cam.name, ", ".join(sorted(event.labels)), small)
             event.verdict = verdict.as_dict()
             event.confirmed = self._reviewer.is_confirmed(verdict)
-            _LOGGER.info(
-                "Event %s reviewed in %.1fs: %s (%.0f%%) %s",
-                event.id,
-                verdict.seconds,
-                "ALARM" if event.confirmed else "no alarm",
-                verdict.confidence * 100,
-                verdict.description,
-            )
+            if verdict.error:
+                # no verdict (AI paused, timed out, unreachable): not "ALARM (0%)"
+                _LOGGER.info(
+                    "Event %s not reviewed by the AI (%s) - kept as alarm",
+                    event.id,
+                    verdict.error,
+                )
+            else:
+                _LOGGER.info(
+                    "Event %s reviewed in %.1fs: %s (%.0f%%) %s",
+                    event.id,
+                    verdict.seconds,
+                    "ALARM" if event.confirmed else "no alarm",
+                    verdict.confidence * 100,
+                    verdict.description,
+                )
         else:
             event.confirmed = True  # no LLM -> every camera alarm counts
         await self._store.save(event)
