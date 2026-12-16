@@ -42,7 +42,8 @@ MODELS: dict[str, dict[str, Any]] = {
         "size": 3_750_000_000,
         "ram": 5,
         "speed": "slow",
-        "about": "Describes scenes well. Only available unquantised from its makers - "
+        "about": "Describes scenes well, but follows the verdict format less reliably (in "
+        "tests it described a person without listing it). Only available unquantised - "
         "bigger and slower on a CPU than its 2B suggest.",
     },
     "qwen35_2b": {

@@ -17,7 +17,7 @@ Choose the model in Alcedo NVR's AI guide (*Settings → Local AI review → Alc
 | Option | Model | Download | RAM in use | Good for |
 |---|---|---|---|---|
 | `qwen35_08b` | Qwen3.5 0.8B (Q8) | 1.0 GB | ~2 GB | 2 cores or little RAM – fastest |
-| `moondream2` | Moondream 2 (2B, f16) | 3.8 GB | ~5 GB | describing scenes; only offered unquantised by its makers, so slower than its size suggests |
+| `moondream2` | Moondream 2 (2B, f16) | 3.8 GB | ~5 GB | describing scenes; follows the verdict format less reliably; only offered unquantised by its makers, so slower than its size suggests |
 | `qwen35_2b` | Qwen3.5 2B (Q4) | 2.0 GB | ~3 GB | 4–6 cores – balanced |
 | `qwen25vl_3b` | Qwen2.5-VL 3B (Q4) | 2.8 GB | ~4 GB | the model of Alcedo AI 0.3 |
 | `qwen35_4b` | Qwen3.5 4B (Q4) | 3.4 GB | ~5 GB | 8+ cores, 12 GB RAM – most reliable |
