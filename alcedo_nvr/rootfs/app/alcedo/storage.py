@@ -31,6 +31,9 @@ from .media import Segment, list_segments
 _LOGGER = logging.getLogger(__name__)
 INTERVAL = 300
 MIN_FREE = 2 * 1024**3  # bytes: below this the disk is about to run full
+# alarms kept only at the export target keep a small list picture this long (never
+# shorter than "Keep recordings"); afterwards they are listed without a picture
+LIST_PICTURE_DAYS = 7
 EVENTS_PER_RUN = 20  # disk pressure removes at most this many events per run (5 min)
 
 
@@ -168,6 +171,9 @@ class Retention:
             # pruned right away: the full size picture goes at the end of the retention
             for event in await self._store.pruned_unretired(now - keep_events):
                 await self.archive.finish_retention(event)
+            keep_pictures = max(keep_events, LIST_PICTURE_DAYS * 86400)
+            for event in await self._store.with_list_picture(now - keep_pictures):
+                await self.archive.remove_list_pictures(event)
         await asyncio.to_thread(remove_empty_days, storage / "events", now - 86400)
         if storage.exists():
             await self._disk_pressure(storage)

@@ -237,20 +237,29 @@ def test_pruned_right_away_loses_its_big_picture_after_the_retention(tmp_path, m
         store = EventStore(tmp_path / "events.db")
         cfg = _cfg(tmp_path, retention_days=1)
         arch = Archive(cfg, store, lambda m: None, lambda: {})
-        event = await arch.after_export(_event(tmp_path))  # exported -> pruned at once
+        recent = _event(tmp_path)
+        recent["start"] = time.time() - 2 * 86400  # 2 days old: retention (1 day) over
+        event = await arch.after_export(recent)  # exported -> pruned at once
         await store.save_raw(event)
         snapshot = Path(event["snapshot_path"])
+        thumb = Path(f"{snapshot}{archive_mod.THUMB_SUFFIX}")
         assert event["pruned"] and snapshot.exists()
         retention = Retention(cfg, store)
         retention.archive = arch
-        await retention.run_once()  # the alarm is from 2025: retention over
+        await retention.run_once()
         assert not snapshot.exists()  # full size picture gone ...
-        assert Path(f"{snapshot}{archive_mod.THUMB_SUFFIX}").exists()  # ... the list picture stays
+        assert thumb.exists()  # ... the list picture stays (7 days)
         kept = await store.get(event["id"])
         assert kept["retired"] and await store.pruned_unretired(9e12) == []
-        # the alarm's day folder holds only the small picture - not removed
-        day = snapshot.parent
-        assert day.is_dir()
+        assert kept["snapshot_path"]  # still shown in the list
+        # 8 days later: the list picture goes too, the alarm stays (played from the target)
+        kept["start"] = time.time() - 8 * 86400
+        await store.save_raw(kept)
+        await retention.run_once()
+        assert not thumb.exists()
+        kept = await store.get(event["id"])
+        assert kept is not None and kept["pictures_removed"] and kept["snapshot_path"] is None
+        assert await store.with_list_picture(9e12) == []
         # a camera that was removed: its recordings go after the retention, its folder too
         old_cam = tmp_path / "rec/segments/old_camera"
         old_cam.mkdir(parents=True)
@@ -262,6 +271,33 @@ def test_pruned_right_away_loses_its_big_picture_after_the_retention(tmp_path, m
         os.utime(empty, (time.time() - 3 * 86400, time.time() - 3 * 86400))
         await retention.run_once()
         assert not old_cam.exists() and not empty.exists()
+        store.close()
+
+    asyncio.run(run())
+
+
+def test_list_picture_stays_as_long_as_keep_recordings(tmp_path, monkeypatch):
+    """Keep recordings 30 days: the list picture is not removed after 7 days."""
+    import time
+
+    from alcedo.storage import Retention
+
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        cfg = _cfg(tmp_path, retention_days=30)
+        arch = Archive(cfg, store, lambda m: None, lambda: {})
+        recent = _event(tmp_path)
+        recent["start"] = time.time() - 10 * 86400
+        event = await arch.after_export(recent)
+        await store.save_raw(event)
+        retention = Retention(cfg, store)
+        retention.archive = arch
+        await retention.run_once()
+        snapshot = Path(event["snapshot_path"])
+        assert snapshot.exists()  # within "Keep recordings": the picture stays
+        assert Path(f"{snapshot}{archive_mod.THUMB_SUFFIX}").exists()
         store.close()
 
     asyncio.run(run())

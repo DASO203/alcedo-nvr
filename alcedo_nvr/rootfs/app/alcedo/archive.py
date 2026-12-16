@@ -337,6 +337,27 @@ class Archive:
         await self._store.save_raw(event)
         return event
 
+    async def remove_list_pictures(self, event: dict[str, Any]) -> int:
+        """The last local files of an alarm kept at the export target: its small pictures.
+
+        The alarm stays in the list and is played from the export target, like
+        an older alarm found there - only without a picture of its own.
+        """
+        freed = 0
+        pictures = [event.get("snapshot_path"), *(event.get("images") or [])]
+        for path in (p for p in pictures if p):
+            for file in (Path(f"{path}{THUMB_SUFFIX}"), Path(path)):
+                if file == Path(path) and path in self.exported_files(event):
+                    continue  # (pruned already) - never touch what the target has
+                with contextlib.suppress(OSError):
+                    freed += await asyncio.to_thread(os.path.getsize, file)
+                    await asyncio.to_thread(file.unlink, True)
+        if event.get("snapshot_path") not in self.exported_files(event):
+            event["snapshot_path"] = None  # not at the export target: no picture any more
+        event["pictures_removed"] = True
+        await self._store.save_raw(event)
+        return freed
+
     async def finish_retention(self, event: dict[str, Any]) -> None:
         """End of "Keep recordings" for an alarm that was pruned right away."""
         await self._retire_now(event)

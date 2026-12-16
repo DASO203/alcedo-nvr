@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.22 - 2026-12-16
+
+- **The small list pictures go after 7 days**: alarms kept only at the export target kept a small local picture (480 px) for the event list for good. It is now deleted 7 days after the alarm - or at the end of "Keep recordings" if that is longer. The alarm stays in the list and is still played from the export target, just without a picture of its own (like older alarms found at the export target).
+
 ## 0.9.21 - 2026-12-16
 
 - **Fix: with "Only at the export target - right away" the alarm pictures were never deleted.** The video went as soon as it reached the export target, but the full size alarm picture should follow at the end of "Keep recordings" - Alcedo no longer looked at these alarms, so their pictures (several hundred kB each) stayed for good. They are now deleted after "Keep recordings"; existing ones go with the first retention run after the update. Only the small list picture (480 px) stays, so the alarm can still be found and played from the export target.

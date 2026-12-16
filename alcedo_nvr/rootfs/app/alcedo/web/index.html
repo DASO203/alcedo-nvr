@@ -929,7 +929,7 @@ async function storageSettings() {
       : `<div class="note warn small">Alcedo may not change its app options on this system. Change them in the app's Configuration tab.</div>`}
     <div class="group"><div class="label">Recordings</div>
       <div class="two">
-        ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"', "Alarms stay here this long. Afterwards they are only kept at the export target (exported then if still missing) and played from there.")}
+        ${field("retention_days", "Keep recordings (days)", 'type="number" min="1" max="365"', "Alarms stay here this long. Afterwards they are only kept at the export target (exported then if still missing) and played from there; their small list picture stays here for 7 days (or as long as this, if longer).")}
         ${field("max_storage_percent", "Alcedo may use at most (% of the disk)", 'type="number" min="10" max="98"')}
         ${field("pre_seconds", "Seconds before an alarm", 'type="number" min="0" max="60"')}
         ${field("post_seconds", "Seconds after an alarm", 'type="number" min="2" max="120"')}

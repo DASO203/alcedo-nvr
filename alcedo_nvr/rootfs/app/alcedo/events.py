@@ -208,6 +208,22 @@ class EventStore:
         async with self._lock:
             return await asyncio.to_thread(_q)
 
+    async def with_list_picture(self, ts: float) -> list[dict[str, Any]]:
+        """Alarms kept only at the export target that still have a local list picture."""
+
+        def _q() -> list[dict[str, Any]]:
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE start < ? "
+                "AND coalesce(json_extract(data, '$.pruned'), 0) = 1 "
+                "AND coalesce(json_extract(data, '$.pictures_removed'), 0) = 0 "
+                "AND coalesce(json_extract(data, '$.imported'), 0) = 0",
+                (ts,),
+            )
+            return [json.loads(r[0]) for r in rows]
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
     async def oldest(self, n: int) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
             rows = self._db.execute(
