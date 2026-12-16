@@ -62,6 +62,9 @@ MODELS = {
         "size": 3_750_000_000,
         "ram": 5,
         "ctx": 2048,  # the model's own limit
+        # its built-in (Jinja) chat template drops the picture: use llama.cpp's own
+        # Vicuna template, which keeps the picture marker in the prompt
+        "args": ["--no-jinja", "--chat-template", "vicuna"],
     },
     "qwen35_2b": {
         "label": "Qwen3.5 2B",
