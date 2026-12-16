@@ -222,3 +222,46 @@ def test_retention_waits_for_pcloud_and_keeps_failed_exports(tmp_path, monkeypat
         store.close()
 
     asyncio.run(run())
+
+
+def test_pruned_right_away_loses_its_big_picture_after_the_retention(tmp_path, monkeypatch):
+    """ "Only at the export target - right away": the full size picture went never (bug)."""
+    import os
+    import time
+
+    from alcedo.storage import Retention
+
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        cfg = _cfg(tmp_path, retention_days=1)
+        arch = Archive(cfg, store, lambda m: None, lambda: {})
+        event = await arch.after_export(_event(tmp_path))  # exported -> pruned at once
+        await store.save_raw(event)
+        snapshot = Path(event["snapshot_path"])
+        assert event["pruned"] and snapshot.exists()
+        retention = Retention(cfg, store)
+        retention.archive = arch
+        await retention.run_once()  # the alarm is from 2025: retention over
+        assert not snapshot.exists()  # full size picture gone ...
+        assert Path(f"{snapshot}{archive_mod.THUMB_SUFFIX}").exists()  # ... the list picture stays
+        kept = await store.get(event["id"])
+        assert kept["retired"] and await store.pruned_unretired(9e12) == []
+        # the alarm's day folder holds only the small picture - not removed
+        day = snapshot.parent
+        assert day.is_dir()
+        # a camera that was removed: its recordings go after the retention, its folder too
+        old_cam = tmp_path / "rec/segments/old_camera"
+        old_cam.mkdir(parents=True)
+        for name in ("20261201T100000Z.mp4", "20261201T100010Z.mp4"):
+            (old_cam / name).write_bytes(b"x")
+        # an empty day folder of the configured camera
+        empty = tmp_path / "rec/events/einfahrt/2026-11-30"
+        empty.mkdir(parents=True)
+        os.utime(empty, (time.time() - 3 * 86400, time.time() - 3 * 86400))
+        await retention.run_once()
+        assert not old_cam.exists() and not empty.exists()
+        store.close()
+
+    asyncio.run(run())

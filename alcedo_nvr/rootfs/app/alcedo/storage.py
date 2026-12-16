@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from pathlib import Path
@@ -36,6 +37,37 @@ EVENTS_PER_RUN = 20  # disk pressure removes at most this many events per run (5
 def expired_segments(segments: list[Segment], keep_seconds: float, now: float) -> list[Segment]:
     """Segments older than *keep_seconds*; the newest segment is always kept."""
     return [s for s in segments[:-1] if now - s.start > keep_seconds]
+
+
+def segment_folders(storage: Path) -> list[Path]:
+    """Every camera's segment folder - also of cameras no longer configured (blocking)."""
+    base = storage / "segments"
+    if not base.is_dir():
+        return []
+    return sorted(p for p in base.iterdir() if p.is_dir() and not p.is_symlink())
+
+
+def _rmdir_empty(folder: Path) -> None:
+    with contextlib.suppress(OSError):
+        folder.rmdir()  # only succeeds when empty
+
+
+def remove_empty_days(events: Path, before: float) -> int:
+    """Remove empty day folders (events/<camera>/<day>) older than *before* (blocking)."""
+    removed = 0
+    if not events.is_dir():
+        return 0
+    for cam in events.iterdir():
+        if not cam.is_dir() or cam.is_symlink():
+            continue
+        for day in cam.iterdir():
+            try:
+                if day.is_dir() and not day.is_symlink() and day.stat().st_mtime < before:
+                    day.rmdir()  # only succeeds when empty
+                    removed += 1
+            except OSError:
+                continue
+    return removed
 
 
 def disk_percent(path: str) -> float:
@@ -102,12 +134,21 @@ class Retention:
         cfg, now = self._cfg, time.time()
         storage = Path(cfg.storage_path)
         keep_events = cfg.retention_days * 86400
-        for cam in cfg.cameras:
-            keep = keep_events if cam.record == "continuous" else self._buffer_seconds()
-            segments = await asyncio.to_thread(list_segments, storage / "segments" / cam.id)
+        keeps = {
+            cam.id: keep_events if cam.record == "continuous" else self._buffer_seconds()
+            for cam in cfg.cameras
+        }
+        # also cameras that were removed or renamed: their recordings were never deleted
+        for folder in await asyncio.to_thread(segment_folders, storage):
+            keep = keeps.get(folder.name, keep_events)
+            segments = await asyncio.to_thread(list_segments, folder)
+            if folder.name not in keeps and segments and now - segments[-1].start > keep:
+                segments.append(Segment(now, folder / "none.mp4"))  # all of them may go
             for seg in expired_segments(segments, keep, now):
                 await asyncio.to_thread(seg.path.unlink, True)
                 self.deleted_segments += 1
+            if folder.name not in keeps:
+                await asyncio.to_thread(_rmdir_empty, folder)
         for folder, max_age in (
             (storage / "timelapse", 2 * 86400),
             (storage / "timelapse" / "parts", keep_events),
@@ -123,6 +164,11 @@ class Retention:
                     await asyncio.to_thread(clip.unlink, True)
         for event in await self._store.older_than(now - keep_events):
             await self._delete_event(event)
+        if self.archive is not None:
+            # pruned right away: the full size picture goes at the end of the retention
+            for event in await self._store.pruned_unretired(now - keep_events):
+                await self.archive.finish_retention(event)
+        await asyncio.to_thread(remove_empty_days, storage / "events", now - 86400)
         if storage.exists():
             await self._disk_pressure(storage)
         self.last_run = now
@@ -164,8 +210,8 @@ class Retention:
     async def _free_segments(self, storage: Path, need: float) -> int:
         """Remove the oldest recording segments (never the newest of a camera)."""
         segments: list[Segment] = []
-        for cam in self._cfg.cameras:
-            found = await asyncio.to_thread(list_segments, storage / "segments" / cam.id)
+        for folder in await asyncio.to_thread(segment_folders, storage):
+            found = await asyncio.to_thread(list_segments, folder)
             segments.extend(found[:-1])
         segments.sort()
         freed, removed = 0, 0

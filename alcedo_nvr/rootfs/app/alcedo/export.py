@@ -143,7 +143,7 @@ class Exporter:
         self.last_error = "; ".join(f"{k}: {v}" for k, v in errors.items()) or None
         if errors:
             _LOGGER.warning("Export of %s failed: %s", files[0].stem, self.last_error)
-        else:
+        elif results:  # nothing set up here (e.g. pCloud only, uploaded by the integration)
             _LOGGER.info("Exported %s to %s", files[0].stem, ", ".join(results))
         return results
 

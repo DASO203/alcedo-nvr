@@ -290,6 +290,12 @@ class Archive:
             archive = event.get("archive") or {}
             if any(t not in archive for t in expected):
                 await self._store.save_raw(event)
+                _LOGGER.info(
+                    'Event %s stays local after "Keep recordings": not yet at %s '
+                    "(tried again in 3 h)",
+                    event["id"],
+                    ", ".join(t for t in expected if t not in archive),
+                )
                 return True  # stays local until every target has it
         if not archive:
             return False
@@ -327,8 +333,13 @@ class Archive:
                 with contextlib.suppress(OSError):
                     await asyncio.to_thread(Path(path).unlink, True)
         event["pruned"] = True
+        event["retired"] = True  # nothing local is left but the small picture
         await self._store.save_raw(event)
         return event
+
+    async def finish_retention(self, event: dict[str, Any]) -> None:
+        """End of "Keep recordings" for an alarm that was pruned right away."""
+        await self._retire_now(event)
 
     @staticmethod
     async def thumb(path: str) -> Path | None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.21 - 2026-12-16
+
+- **Fix: with "Only at the export target - right away" the alarm pictures were never deleted.** The video went as soon as it reached the export target, but the full size alarm picture should follow at the end of "Keep recordings" - Alcedo no longer looked at these alarms, so their pictures (several hundred kB each) stayed for good. They are now deleted after "Keep recordings"; existing ones go with the first retention run after the update. Only the small list picture (480 px) stays, so the alarm can still be found and played from the export target.
+- **Recordings of removed or renamed cameras are deleted** after "Keep recordings" (they were never touched again), and count for "disk full" as well. Empty day folders are removed.
+- The log says when an alarm stays local after "Keep recordings" because an export target does not have it yet (e.g. a pCloud upload is missing), and no longer writes "Exported ... to" without a target.
+
 ## 0.9.20 - 2026-12-16
 
 - **Choose the model of Alcedo AI** (needs Alcedo AI 0.4): the AI guide (*Settings → Local AI review → Alcedo AI*) lists Qwen3.5 0.8B, Moondream 2, Qwen3.5 2B, Qwen2.5-VL 3B and Qwen3.5 4B with download size, memory in use and speed. It shows this computer's cores and memory and marks the model **recommended for it** (up to 2 cores or under 6 GB RAM: Qwen3.5 0.8B; from 8 cores and 12 GB: Qwen3.5 4B; otherwise Qwen3.5 2B); models that need more memory than the computer has are marked. While a newly chosen model downloads, alarms are kept without an AI verdict.

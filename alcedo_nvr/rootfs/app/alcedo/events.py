@@ -188,6 +188,26 @@ class EventStore:
         async with self._lock:
             return await asyncio.to_thread(_q)
 
+    async def pruned_unretired(self, ts: float) -> list[dict[str, Any]]:
+        """Alarms pruned right away whose retention ended, but whose leftovers remain.
+
+        "Only at the export target - right away" deletes the exported files at
+        once; the full size picture stays until the end of "Keep recordings".
+        These alarms are pruned, so older_than() does not return them.
+        """
+
+        def _q() -> list[dict[str, Any]]:
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE start < ? "
+                "AND coalesce(json_extract(data, '$.pruned'), 0) = 1 "
+                "AND coalesce(json_extract(data, '$.retired'), 0) = 0",
+                (ts,),
+            )
+            return [json.loads(r[0]) for r in rows]
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
     async def oldest(self, n: int) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
             rows = self._db.execute(
