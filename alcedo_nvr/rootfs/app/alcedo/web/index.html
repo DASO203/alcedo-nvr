@@ -283,6 +283,10 @@
   .model.on { border-color: var(--teal); background: rgba(40, 190, 230, .1); }
   .model .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .model .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--grad); color: #fff; flex: none; }
+  .model .tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tag.rec { color: var(--teal); border-color: var(--teal); }
+  .tag.warn { color: var(--orange); border-color: var(--orange); }
+  .model.dim { opacity: .62; }
 
   /* ============================================================ camera view (live + PTZ) */
   .cv { display: grid; grid-template-columns: 1fr 300px; }
@@ -1575,14 +1579,50 @@ async function aiGuide() {
     nav(null, "Next", () => { a.builtin = a.choice === "builtin"; go(a.builtin ? 6 : 1); });
   }
   /* ---- built-in AI: the Alcedo AI companion app (installed and started by Alcedo) */
-  const SIZES = {
-    standard: { t: "Standard", d: "Qwen2.5-VL 3B · 2.8 GB download · needs 8 GB RAM · recognises scenes well" },
-  };
+  const gb = b => `${(b / 1e9).toFixed(1)} GB`;
+  const SPEED = { fastest: "fastest", fast: "fast", medium: "medium speed", slow: "slow on a CPU" };
+  const modelOf = (st, key) => ((st.catalog || {}).models || []).find(m => m.key === key);
+  const modelLine = m => m ? `${esc(m.label)} · ${gb(m.size)} download · about ${m.ram} GB RAM` : "";
+  /* the model choice: recommendation for this computer, what is installed, uninstall */
+  function modelPicker(st) {
+    const c = st.catalog;
+    if (!c) return "";
+    const rec = modelOf(st, c.recommended);
+    return `<div class="muted small">This computer: <b>${c.cores} CPU core${c.cores === 1 ? "" : "s"}${c.ram_gb ? `, ${c.ram_gb} GB RAM` : ""}</b>${c.disk_free != null ? ` · ${gb(c.disk_free)} free disk` : ""} – recommended: <b>${esc(rec ? rec.label : "")}</b></div>
+      <div class="models">${c.models.map(m => `
+        <div class="model${a.size === m.key ? " on" : ""}${m.fits ? "" : " dim"}" data-model="${m.key}" style="cursor:pointer">
+          <div class="ico">${icon("spark")}</div>
+          <div class="grow"><b>${esc(m.label)}</b>
+            <span class="muted small">${esc(m.about)}</span>
+            <span class="faint small">${gb(m.size)} download · about ${m.ram} GB RAM · ${SPEED[m.speed] || m.speed}</span>
+            <div class="tags">${m.recommended ? `<span class="tag rec">Recommended for this computer</span>` : ""}${m.active ? `<span class="tag rec">In use</span>` : ""}${m.installed ? `<span class="tag">Installed${m.disk ? ` · ${gb(m.disk)}` : ""}</span>` : ""}${m.fits ? "" : `<span class="tag warn">Too little memory</span>`}</div></div>
+          ${m.installed && !m.active && c.managed ? `<button class="btn danger" data-uninstall="${m.key}">Uninstall</button>` : ""}
+          ${a.size === m.key ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>
+      ${c.managed ? "" : `<div class="faint small">Installed models and uninstalling show up once Alcedo AI 0.4 or newer runs.</div>`}`;
+  }
+  /* clicks in the picker: choose a model / uninstall one; rerender() draws the page again */
+  function wirePicker(st, rerender) {
+    $$("[data-model]", body).forEach(el => { el.onclick = () => { a.size = el.dataset.model; rerender(st); }; });
+    $$("[data-uninstall]", body).forEach(b => {
+      b.onclick = async ev => {
+        ev.stopPropagation();
+        const m = modelOf(st, b.dataset.uninstall);
+        if (!confirm(`Uninstall ${m.label}? This frees ${gb(m.disk || m.size)}; using it again downloads it again.`)) return;
+        b.disabled = true;
+        try {
+          st = await api(`ui/ai/builtin/models/${enc(m.key)}`, { method: "DELETE" });
+          toast(`${m.label} uninstalled`);
+        } catch (err) { toast(err.message); b.disabled = false; return; }
+        if (a.size === m.key) a.size = st.size;
+        rerender(st);
+      };
+    });
+  }
   const logHtml = log => log ? `<pre class="log">${esc(log)}</pre>` : "";
   async function builtin() {
     let st = await api("ui/ai/builtin").catch(err => ({ error: err.message }));
     if (!body.isConnected) return;
-    a.size = "standard";
+    a.size = st.size || (st.catalog || {}).recommended || "auto";
     const ready = () => { a.url = st.url; a.provider = "openai"; a.model = st.model; go(3); };
     const busy = () => st.job && ["installing", "updating", "starting"].includes(st.job.state);
     const running = () => st.installed && st.state === "started" && st.health;
@@ -1590,7 +1630,7 @@ async function aiGuide() {
     if (st.direct && !st.reachable) {
       // Alcedo may not install apps here: the user installs Alcedo AI, Alcedo finds it by itself
       body.innerHTML = `<div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
-          <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
+          <div><b>Alcedo AI</b><div class="muted small">A small local AI for your alarms</div></div></div>
         <div class="note">Alcedo may not install apps on this system. Install the app <b>Alcedo AI</b> – it is in the same repository as Alcedo NVR – and start it.
           Alcedo finds it by itself; this page continues as soon as it runs.</div>
         <div class="scan"><div class="ring"><img src="logo.png" alt=""></div><span class="muted small">Waiting for Alcedo AI …</span></div>`;
@@ -1601,18 +1641,23 @@ async function aiGuide() {
       }, 5000);
       return;
     }
-    body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up.</div>
-      ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
-      ${st.problem ? `<div class="note bad">${esc(st.problem)}${logHtml(st.log)}</div>` : ""}
-      <div class="glass found"><div class="big" style="background:rgba(40,190,230,.16)"><img src="logo.png" alt="" style="width:34px"></div>
-        <div><b>Alcedo AI</b><div class="muted small">${SIZES.standard.d}</div></div></div>
-      <div class="note small">Installing downloads the AI engine (about 300 MB), the first start then the model (2.8 GB). Depending on your internet connection this takes a few minutes. You can close this window meanwhile.</div>`;
-    nav(0, st.update_available ? "Update Alcedo AI" : st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
-      ev.currentTarget.disabled = true;
-      try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
-      st = await api("ui/ai/builtin").catch(() => st);
-      progress();
-    });
+    const setup = cur => {
+      st = cur;
+      const m = modelOf(st, a.size);
+      body.innerHTML = `<div class="muted">Alcedo installs a small AI that runs on your Home Assistant – no account, no cloud, nothing to set up. Choose its model:</div>
+        ${st.error ? `<div class="note bad">${esc(st.error)}</div>` : ""}
+        ${st.problem ? `<div class="note bad">${esc(st.problem)}${logHtml(st.log)}</div>` : ""}
+        ${modelPicker(st)}
+        <div class="note small">${st.installed ? "The" : "Installing downloads the AI engine (about 300 MB), the"} first start then the model${m ? ` (${gb(m.size)})` : ""}. Depending on your internet connection this takes a few minutes. You can close this window meanwhile.</div>`;
+      wirePicker(st, setup);
+      nav(0, st.update_available ? "Update Alcedo AI" : st.installed ? "Start Alcedo AI" : "Install Alcedo AI", async ev => {
+        ev.currentTarget.disabled = true;
+        try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
+        st = await api("ui/ai/builtin").catch(() => st);
+        progress();
+      });
+    };
+    setup(st);
     function progress() {
       const h = st.health || {}, job = st.job || {};
       let text = "Starting Alcedo AI …", pct = null, bad = "", log = "";
@@ -1627,9 +1672,24 @@ async function aiGuide() {
       else if (h.status === "ready") text = "";
       if (h.status === "ready" && !["installing", "updating", "starting"].includes(job.state)) {
         clearInterval(polling);
-        body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">Alcedo AI is ready</b>
-          <div class="muted">${esc(SIZES[st.size || a.size]?.d || "")}</div></div></div>`;
-        nav(0, "Next", ready);
+        const done = cur => {
+          st = cur;
+          const pick = modelOf(st, a.size);
+          body.innerHTML = `<div class="glass found"><div class="big">✓</div><div><b style="font-size:17px">Alcedo AI is ready</b>
+            <div class="muted">${modelLine(modelOf(st, st.size))}</div></div></div>
+            <div class="muted small" style="font-weight:650">Models</div>
+            ${modelPicker(st)}`;
+          wirePicker(st, done);
+          if (pick && a.size !== st.size) {
+            nav(0, `Switch to ${esc(pick.label)}`, async ev => {
+              ev.currentTarget.disabled = true;
+              try { await api("ui/ai/builtin", { method: "POST", body: { size: a.size } }); } catch (err) { toast(err.message); ev.currentTarget.disabled = false; return; }
+              st = await api("ui/ai/builtin").catch(() => st);
+              progress();
+            });
+          } else nav(0, "Next", ready);
+        };
+        done(st);
         return;
       }
       body.innerHTML = bad ? `<div class="note bad">${esc(bad)}${logHtml(log)}</div>`

@@ -493,7 +493,7 @@ def test_builtin_ai_companion(monkeypatch):
     from alcedo import builtin_ai
 
     calls: list[str] = []
-    state = {"installed": False, "started": False, "options": {"model": "standard", "threads": 0}}
+    state = {"installed": False, "started": False, "options": {"model": "auto", "threads": 0}}
 
     def ok(data=None):
         return web.json_response({"result": "ok", "data": data or {}})
@@ -543,21 +543,33 @@ def test_builtin_ai_companion(monkeypatch):
             assert (
                 status["installed"] is False and status["url"] == "http://a1b2c3d4-alcedo-ai:8080"
             )
-            assert ai.start("small")["state"] == "installing"  # unknown size -> standard
+            assert ai.start("small")["state"] == "installing"  # unknown model -> auto
             await ai._task
             assert calls == ["install", "options", "start"]
-            assert (
-                state["options"] == {"model": "standard", "threads": 0}
-                and ai.job["state"] == "idle"
-            )
+            assert state["options"] == {"model": "auto", "threads": 0} and ai.job["state"] == "idle"
 
             async def fake_health(url):
                 return {"status": "downloading", "completed": 1, "total": 4}
 
+            async def fake_models(url):
+                return {
+                    "active": "qwen35_08b",
+                    "cores": 2,
+                    "ram_gb": 7.7,
+                    "disk_free": 20e9,
+                    "installed": {"qwen35_08b": 950_000_000, "qwen25vl_3b": 2_770_000_000},
+                }
+
             ai._health = fake_health
+            ai._models = fake_models
             status = await ai.status()
-            assert status["state"] == "started" and status["size"] == "standard"
+            assert status["state"] == "started" and status["size"] == "qwen35_08b"
             assert status["health"]["status"] == "downloading"
+            cat = status["catalog"]
+            assert cat["recommended"] == "qwen35_08b" and cat["managed"]
+            by_key = {m["key"]: m for m in cat["models"]}
+            assert by_key["qwen35_08b"]["active"] and by_key["qwen25vl_3b"]["installed"]
+            assert not by_key["qwen35_4b"]["installed"]
         finally:
             await ai._session.close()
             await server.close()
@@ -1112,3 +1124,57 @@ def test_ring_snapshot_time_and_power_setting():
         {"cameras": {"r0": {"wired": True}, "r1": {"wired": False}}},
     ).cameras
     assert [c.wired for c in cams] == [True, False, None]  # None: ask ring-mqtt
+
+
+def test_builtin_ai_uninstall(monkeypatch):
+    """Uninstalling goes to Alcedo AI's management port; its refusal is passed on."""
+    import asyncio
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo import builtin_ai
+
+    removed = []
+
+    async def delete(req):
+        key = req.match_info["key"]
+        if key == "qwen35_08b":
+            return web.json_response({"error": "this model is in use"}, status=409)
+        removed.append(key)
+        return web.json_response({"removed": key})
+
+    async def run() -> None:
+        app = web.Application()
+        app.router.add_delete("/models/{key}", delete)
+        server = TestServer(app)
+        await server.start_server()
+        base = str(server.make_url("")).rstrip("/")
+        monkeypatch.setattr(builtin_ai.BuiltinAI, "_manage_url", staticmethod(lambda _u: base))
+        monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
+        ai = builtin_ai.BuiltinAI()
+
+        async def url():
+            return "http://a1b2c3d4-alcedo-ai:8080"
+
+        ai.url = url
+        try:
+            await ai.uninstall("moondream2")
+            assert removed == ["moondream2"]
+            try:
+                await ai.uninstall("qwen35_08b")
+            except builtin_ai.SupervisorError as err:
+                assert "in use" in str(err)
+            else:
+                raise AssertionError("the model in use must not be removed")
+            try:
+                await ai.uninstall("../etc")
+            except builtin_ai.SupervisorError as err:
+                assert "unknown" in str(err)
+            else:
+                raise AssertionError("unknown model accepted")
+        finally:
+            await ai._session.close()
+            await server.close()
+
+    asyncio.run(run())

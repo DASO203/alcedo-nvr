@@ -138,7 +138,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [standard]
+        # every model Alcedo AI offers ("standard" = the setting of Alcedo AI 0.3)
+        model: [qwen35_08b, moondream2, qwen35_2b, standard, qwen35_4b]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -149,11 +150,11 @@ jobs:
           docker build -t alcedo-ai alcedo_ai
           docker run --rm --entrypoint llama-server alcedo-ai --version
           docker run --rm --entrypoint python3 alcedo-ai -c "import ssl, json; print('python ok')"
-      - name: Start with the small model
+      - name: Start with the model
         run: |
           mkdir -p ai-data
           echo '{"model": "${{ matrix.model }}", "threads": 0}' > ai-data/options.json
-          docker run -d --name alcedo-ai -p 8080:8080 -v "$PWD/ai-data:/data" alcedo-ai
+          docker run -d --name alcedo-ai -p 8080:8080 -p 8081:8081 -v "$PWD/ai-data:/data" alcedo-ai
       - name: Review a picture with Alcedo's reviewer
         run: |
           pip install pillow -r alcedo_nvr/requirements.txt

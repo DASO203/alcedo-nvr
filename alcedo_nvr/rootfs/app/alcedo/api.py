@@ -95,6 +95,7 @@ class Api:
         ui.router.add_post("/ui/cameras/order", self.cameras_order)
         ui.router.add_get("/ui/ai/builtin", self.ai_builtin_status)
         ui.router.add_post("/ui/ai/builtin", self.ai_builtin_start)
+        ui.router.add_delete("/ui/ai/builtin/models/{key}", self.ai_builtin_uninstall)
         self._routes(ui, "/ui")
 
         for application, port in ((api, 8765), (ui, 8099)):
@@ -493,11 +494,19 @@ class Api:
         return web.json_response(await self.app.builtin.status())
 
     async def ai_builtin_start(self, request: web.Request) -> web.Response:
-        """Body: {"size": "standard" | "small"} - install / configure / start the companion."""
+        """Body: {"size": model key or "auto"} - install / configure / start the companion."""
         if not self.app.builtin.available:
             raise web.HTTPConflict(text="only available when Alcedo runs as a Home Assistant app")
         body = await self._body(request)
-        return web.json_response(self.app.builtin.start(str(body.get("size") or "standard")))
+        return web.json_response(self.app.builtin.start(str(body.get("size") or "auto")))
+
+    async def ai_builtin_uninstall(self, request: web.Request) -> web.Response:
+        """Remove a model from Alcedo AI (frees its disk space)."""
+        try:
+            await self.app.builtin.uninstall(request.match_info["key"])
+        except SupervisorError as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        return web.json_response(await self.app.builtin.status())
 
     async def ai_save(self, request: web.Request) -> web.Response:
         body = await self._body(request)

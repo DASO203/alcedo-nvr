@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.20 - 2026-12-16
+
+- **Choose the model of Alcedo AI** (needs Alcedo AI 0.4): the AI guide (*Settings → Local AI review → Alcedo AI*) lists Qwen3.5 0.8B, Moondream 2, Qwen3.5 2B, Qwen2.5-VL 3B and Qwen3.5 4B with download size, memory in use and speed. It shows this computer's cores and memory and marks the model **recommended for it** (up to 2 cores or under 6 GB RAM: Qwen3.5 0.8B; from 8 cores and 12 GB: Qwen3.5 4B; otherwise Qwen3.5 2B); models that need more memory than the computer has are marked. While a newly chosen model downloads, alarms are kept without an AI verdict.
+- **Uninstall models**: installed models show their size on disk and can be uninstalled in the guide (not the one in use).
+
 ## 0.9.19 - 2026-12-15
 
 - **Fix: a recorder that hangs is restarted.** After a camera restarted (seen with an INSTAR at its daily restart), the new recorder kept the connection open but received no pictures and wrote nothing - for half an hour no alarm of this camera got a video ("no video - ... ended before the alarm"). ffmpeg's own timeout only fires when no data arrives at all. Alcedo now watches every recorder: one that wrote nothing for a minute (Ring: two, its stream starts slowly) is restarted, and the log says so.

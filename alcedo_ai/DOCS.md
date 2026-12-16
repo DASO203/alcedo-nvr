@@ -12,17 +12,24 @@ The built-in local AI for **Alcedo NVR**: a small vision language model that loo
 
 ## Models
 
-| Option | Model | Download | RAM |
-|---|---|---|---|
-| `standard` | Qwen2.5-VL 3B (Q4) | 2.8 GB | from 8 GB |
+Choose the model in Alcedo NVR's AI guide (*Settings → Local AI review → Alcedo AI*). The guide shows this computer's processor cores and memory and marks the model **recommended** for it; `auto` (the default) uses exactly that one.
 
-Smaller models (e.g. SmolVLM 500M) were tested and left out: they copy the answer template instead of looking at the picture.
+| Option | Model | Download | RAM in use | Good for |
+|---|---|---|---|---|
+| `qwen35_08b` | Qwen3.5 0.8B (Q8) | 1.0 GB | ~2 GB | 2 cores or little RAM – fastest |
+| `moondream2` | Moondream 2 (2B, f16) | 3.8 GB | ~5 GB | describing scenes; only offered unquantised by its makers, so slower than its size suggests |
+| `qwen35_2b` | Qwen3.5 2B (Q4) | 2.0 GB | ~3 GB | 4–6 cores – balanced |
+| `qwen25vl_3b` | Qwen2.5-VL 3B (Q4) | 2.8 GB | ~4 GB | the model of Alcedo AI 0.3 |
+| `qwen35_4b` | Qwen3.5 4B (Q4) | 3.4 GB | ~5 GB | 8+ cores, 12 GB RAM – most reliable |
 
-On an Intel N100 class mini PC a review takes roughly 10–60 seconds on the CPU (estimate – depends on model and pictures). The alarm itself is raised immediately; the AI verdict follows.
+**Recommendation rule**: up to 2 cores or less than 6 GB RAM → Qwen3.5 0.8B; from 8 cores and 12 GB RAM → Qwen3.5 4B; otherwise Qwen3.5 2B.
+
+Switching keeps the models downloaded before, so switching back is instant. **Uninstall** a model you no longer use in the guide (the model in use cannot be removed).
 
 ## Technical
 
 - Port 8080, only reachable inside Home Assistant (no port on your network).
 - OpenAI-compatible API (`/v1/chat/completions` with pictures), `/health` shows the download progress.
-- Models are stored in the app's `/data/models`; switching the model removes the old one.
+- Models are stored in the app's `/data/models/<model>`.
+- Port 8081 (also only inside Home Assistant): `GET /models` (catalog, installed models, cores, RAM, recommendation), `DELETE /models/<model>` (uninstall) – used by Alcedo NVR's guide.
 - If the AI engine stops (e.g. not enough memory), `/health` answers with the reason and the engine is started again a little later.

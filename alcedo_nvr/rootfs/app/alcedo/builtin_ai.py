@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from pathlib import Path
 import re
 import socket
 from typing import Any
@@ -22,8 +24,50 @@ _LOGGER = logging.getLogger(__name__)
 SUPERVISOR = "http://supervisor"
 COMPANION = "alcedo_ai"
 PORT = 8080
+MANAGE_PORT = 8081  # the companion's model management (list, uninstall)
 MODEL_ALIAS = "alcedo-ai"  # model name the companion's server answers to
-SIZES = ("standard",)
+# The models Alcedo AI offers (keep in sync with alcedo_ai/rootfs/app/run.py - checked
+# by the tests). size: download in bytes, ram: GB in use with the model loaded.
+MODELS: dict[str, dict[str, Any]] = {
+    "qwen35_08b": {
+        "label": "Qwen3.5 0.8B",
+        "size": 950_000_000,
+        "ram": 2,
+        "speed": "fastest",
+        "about": "Smallest and quickest - for 2 cores or little memory. Simple scenes well, "
+        "details less reliably.",
+    },
+    "moondream2": {
+        "label": "Moondream 2 (2B)",
+        "size": 3_750_000_000,
+        "ram": 5,
+        "speed": "slow",
+        "about": "Describes scenes well. Only available unquantised from its makers - "
+        "bigger and slower on a CPU than its 2B suggest.",
+    },
+    "qwen35_2b": {
+        "label": "Qwen3.5 2B",
+        "size": 1_950_000_000,
+        "ram": 3,
+        "speed": "fast",
+        "about": "Balanced - recognises people, vehicles and animals reliably at a moderate speed.",
+    },
+    "qwen25vl_3b": {
+        "label": "Qwen2.5-VL 3B",
+        "size": 2_770_000_000,
+        "ram": 4,
+        "speed": "medium",
+        "about": "The model of earlier versions - good scene recognition.",
+    },
+    "qwen35_4b": {
+        "label": "Qwen3.5 4B",
+        "size": 3_400_000_000,
+        "ram": 5,
+        "speed": "medium",
+        "about": "Most reliable judgement - for computers with 8 cores or more.",
+    },
+}
+LEGACY = {"standard": "qwen25vl_3b"}  # option values of Alcedo AI 0.3
 BUSY_WAIT = 10  # s between tries while the Supervisor is busy with the app
 BUSY_TRIES = 90  # 15 minutes
 ANSI = re.compile(r"\x1b\[[0-9;]*m")  # colour codes in app logs
@@ -45,6 +89,68 @@ def direct_url() -> str | None:
     if not host.endswith("alcedo-nvr"):
         return None
     return f"http://{host[: -len('alcedo-nvr')]}alcedo-ai:{PORT}"
+
+
+def total_memory_gb() -> float | None:
+    """MemTotal of this computer (apps see the host's memory)."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) / 1e6
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def recommend(cores: int, ram_gb: float | None) -> str:
+    """Same rule as Alcedo AI's "auto": small computer -> small model."""
+    ram = ram_gb if ram_gb is not None else 8.0
+    if cores <= 2 or ram < 6:
+        return "qwen35_08b"
+    if cores >= 8 and ram >= 12:
+        return "qwen35_4b"
+    return "qwen35_2b"
+
+
+def resolve(option: str | None, cores: int, ram_gb: float | None) -> str:
+    value = LEGACY.get(option or "", option or "auto")
+    return value if value in MODELS else recommend(cores, ram_gb)
+
+
+def catalog(
+    option: str | None, remote: dict[str, Any] | None, cores: int, ram_gb: float | None
+) -> dict[str, Any]:
+    """The model choice for the guide: recommendation, what fits, what is installed."""
+    remote = remote or {}
+    cores = int(remote.get("cores") or cores)
+    ram_gb = remote.get("ram_gb") if remote.get("ram_gb") is not None else ram_gb
+    recommended = recommend(cores, ram_gb)
+    active = remote.get("active") or resolve(option, cores, ram_gb)
+    have = remote.get("installed") or {}
+    models = []
+    for key, spec in MODELS.items():
+        models.append(
+            {
+                "key": key,
+                **spec,
+                "recommended": key == recommended,
+                "active": key == active,
+                "installed": key in have,
+                "disk": have.get(key),
+                # leave about 2 GB for Home Assistant and the recordings
+                "fits": ram_gb is None or spec["ram"] <= ram_gb - 2,
+            }
+        )
+    return {
+        "cores": cores,
+        "ram_gb": round(ram_gb, 1) if ram_gb is not None else None,
+        "disk_free": remote.get("disk_free"),
+        "recommended": recommended,
+        "active": active,
+        "option": option or "auto",
+        "managed": bool(remote),  # installed models known (Alcedo AI 0.4 running)
+        "models": models,
+    }
 
 
 class SupervisorError(Exception):
@@ -151,6 +257,8 @@ class BuiltinAI:
             version=store.get("version_latest") or store.get("version"),
         )
         if not out["installed"]:
+            out["catalog"] = catalog("auto", None, os.cpu_count() or 1, total_memory_gb())
+            out["size"] = out["catalog"]["recommended"]
             return out
         try:
             info = await self._call("GET", f"/addons/{slug}/info")
@@ -158,10 +266,18 @@ class BuiltinAI:
             out["error"] = str(err)
             return out
         out["state"] = info.get("state")  # started | stopped | error ...
-        out["size"] = (info.get("options") or {}).get("model", "standard")
+        option = (info.get("options") or {}).get("model", "auto")
+        remote = None
         if out["state"] == "started":
             out["health"] = await self._health(out["url"])
-        elif self.job.get("state") not in ("installing", "updating", "starting"):
+            remote = await self._models(out["url"])
+        out["catalog"] = catalog(option, remote, os.cpu_count() or 1, total_memory_gb())
+        out["size"] = out["catalog"]["active"]
+        if out["state"] != "started" and self.job.get("state") not in (
+            "installing",
+            "updating",
+            "starting",
+        ):
             # installed but not running (stopped, crashed): say why
             out["problem"] = f"Alcedo AI is {out['state'] or 'not running'}."
             out["log"] = await self.logs(slug)
@@ -175,8 +291,51 @@ class BuiltinAI:
         out.update(available=True, direct=True, url=url, model=MODEL_ALIAS)
         out["health"] = await self._health(url)
         out["installed"] = out["reachable"] = out["health"].get("reachable", False)
+        remote = await self._models(url)
+        out["catalog"] = catalog(None, remote, os.cpu_count() or 1, total_memory_gb())
+        out["size"] = out["catalog"]["active"]
         out["state"] = "started" if out["reachable"] else None
         return out
+
+    @staticmethod
+    def _manage_url(url: str) -> str:
+        return url.rsplit(":", 1)[0] + f":{MANAGE_PORT}"
+
+    async def _models(self, url: str) -> dict[str, Any] | None:
+        """Installed models etc. from Alcedo AI (None: older version or not reachable)."""
+        try:
+            async with self._session.get(
+                f"{self._manage_url(url)}/models", timeout=aiohttp.ClientTimeout(total=4)
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json(content_type=None)
+        except (TimeoutError, aiohttp.ClientError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    async def uninstall(self, key: str) -> dict[str, Any]:
+        """Remove a model from Alcedo AI. Raises SupervisorError with the reason."""
+        if key not in MODELS:
+            raise SupervisorError("unknown model")
+        url = direct_url() if not self.available else await self.url()
+        if url is None:
+            raise SupervisorError("Alcedo AI is not reachable")
+        try:
+            async with self._session.delete(
+                f"{self._manage_url(url)}/models/{key}", timeout=aiohttp.ClientTimeout(total=60)
+            ) as resp:
+                data = await resp.json(content_type=None)
+                if resp.status != 200:
+                    message = data.get("error") if isinstance(data, dict) else None
+                    raise SupervisorError(message or f"HTTP {resp.status}")
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            raise SupervisorError(
+                f"Alcedo AI did not answer ({type(err).__name__}) - is version 0.4 or newer "
+                "running?"
+            ) from err
+        _LOGGER.info("Alcedo AI: model %s uninstalled", MODELS[key]["label"])
+        return data
 
     async def _health(self, url: str) -> dict[str, Any]:
         """ready | downloading (with progress) | loading | starting | error."""
@@ -201,7 +360,7 @@ class BuiltinAI:
             return dict(self.job)
         if self._task is not None and not self._task.done():
             return dict(self.job)
-        size = size if size in SIZES else "standard"
+        size = size if size in MODELS or size == "auto" else "auto"
         self.job = {"state": "installing", "size": size}
         self._task = asyncio.create_task(self._run(size), name="builtin-ai")
         return dict(self.job)

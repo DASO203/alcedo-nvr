@@ -1,5 +1,5 @@
 name: Alcedo AI
-version: "0.3.0"
+version: "0.4.0"
 slug: alcedo_ai
 description: Built-in local AI for Alcedo NVR - a small vision model that reviews alarms, no Ollama needed
 url: https://github.com/DASO203/alcedo-nvr
@@ -8,8 +8,8 @@ arch:
   - aarch64
 init: false
 options:
-  model: standard
+  model: auto
   threads: 0
 schema:
-  model: list(standard)
+  model: list(auto|qwen35_08b|moondream2|qwen35_2b|qwen25vl_3b|qwen35_4b|standard)
   threads: int(0,64)

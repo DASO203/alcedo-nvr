@@ -290,7 +290,7 @@ def test_alcedo_ai_status_explains_stopped_app(monkeypatch):
                 return {"slug": "abc_alcedo_nvr"}
             if path.startswith("/store/"):
                 return {"installed": True, "version": "0.2.0"}
-            return {"state": "stopped", "options": {"model": "standard"}}
+            return {"state": "stopped", "options": {"model": "auto"}}
 
         async def logs(self, slug, lines=12):
             return "AI engine stopped: out of memory"
@@ -328,8 +328,8 @@ def test_alcedo_ai_waits_while_supervisor_busy_and_updates(monkeypatch):
 
     monkeypatch.setattr(builtin_ai.asyncio, "sleep", no_sleep)
     ai = Fake()
-    asyncio.run(ai._run("standard"))
-    assert ai.job == {"state": "idle", "size": "standard"}
+    asyncio.run(ai._run("qwen35_2b"))
+    assert ai.job == {"state": "idle", "size": "qwen35_2b"}
     assert calls.count(("POST", "/store/addons/abc_alcedo_ai/update")) == 3
     assert ("POST", "/addons/abc_alcedo_ai/start") in calls
 
@@ -765,3 +765,74 @@ def test_recorder_watchdog_restarts_a_silent_recorder(tmp_path, monkeypatch):
     fresh = tmp_path / "20261215T120000Z.mp4"
     fresh.write_bytes(b"x" * 5000)
     assert media.last_write(tmp_path) > _time.time() - 5
+
+
+def _companion():
+    """Alcedo AI's run.py (a separate app) loaded as a module."""
+    import importlib.util
+
+    path = Path(__file__).parents[1] / "alcedo_ai" / "rootfs" / "app" / "run.py"
+    spec = importlib.util.spec_from_file_location("alcedo_ai_run", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_ai_models_in_sync_with_the_companion():
+    """Alcedo NVR's guide and Alcedo AI offer the same models with the same rule."""
+    from alcedo import builtin_ai
+
+    run = _companion()
+    assert list(run.MODELS) == list(builtin_ai.MODELS)
+    for key, spec in run.MODELS.items():
+        mine = builtin_ai.MODELS[key]
+        assert (spec["label"], spec["size"], spec["ram"]) == (
+            mine["label"],
+            mine["size"],
+            mine["ram"],
+        ), key
+    assert run.LEGACY == builtin_ai.LEGACY
+    for cores in (1, 2, 4, 6, 8, 16):
+        for ram in (None, 2, 4, 6, 8, 12, 32):
+            assert run.recommend(cores, ram) == builtin_ai.recommend(cores, ram)
+    # the app options offer exactly these models (+ auto, + the old "standard")
+    config = (Path(__file__).parents[1] / "alcedo_ai" / "config.yaml").read_text("utf-8")
+    listed = config.split("model: list(")[1].split(")")[0].split("|")
+    assert set(listed) == {"auto", *run.MODELS, *run.LEGACY}
+
+
+def test_ai_recommendation_and_catalog():
+    from alcedo.builtin_ai import catalog, recommend, resolve
+
+    assert recommend(2, 16) == "qwen35_08b"  # 2 cores: the smallest, whatever the RAM
+    assert recommend(4, 4) == "qwen35_08b"  # little memory
+    assert recommend(4, 8) == "qwen35_2b"
+    assert recommend(8, 16) == "qwen35_4b"
+    assert resolve("standard", 2, 8) == "qwen25vl_3b"  # option of Alcedo AI 0.3
+    assert resolve("auto", 2, 8) == "qwen35_08b"
+    cat = catalog("moondream2", None, 2, 4.0)
+    assert cat["active"] == "moondream2" and cat["recommended"] == "qwen35_08b"
+    fits = {m["key"]: m["fits"] for m in cat["models"]}
+    assert fits["qwen35_08b"] and not fits["moondream2"]  # 5 GB model, 4 GB RAM
+    assert not cat["managed"]
+
+
+def test_companion_keeps_models_and_uninstalls(tmp_path, monkeypatch):
+    """Switching keeps the other models; the old single model folder is migrated."""
+    run = _companion()
+    monkeypatch.setattr(run, "MODELS_DIR", tmp_path)
+    old = run.MODELS["qwen25vl_3b"]["files"]
+    for name in old:
+        (tmp_path / name).write_bytes(b"x" * 10)  # Alcedo AI 0.3 layout
+    (tmp_path / "SmolVLM-old.gguf").write_bytes(b"x")
+    run.migrate()
+    assert not (tmp_path / "SmolVLM-old.gguf").exists()
+    assert run.installed() == {"qwen25vl_3b": 20}
+    small = tmp_path / "qwen35_08b"
+    small.mkdir()
+    for name in run.MODELS["qwen35_08b"]["files"]:
+        (small / name).write_bytes(b"y" * 5)
+    assert set(run.installed()) == {"qwen25vl_3b", "qwen35_08b"}
+    assert run.uninstall("qwen25vl_3b") == 20
+    assert run.installed() == {"qwen35_08b": 10}
+    assert run.resolve("standard") == "qwen25vl_3b" and run.resolve("qwen35_2b") == "qwen35_2b"

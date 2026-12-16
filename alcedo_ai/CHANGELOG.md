@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 - 2026-12-16
+
+- **A choice of models**: Qwen3.5 0.8B, Moondream 2, Qwen3.5 2B, Qwen2.5-VL 3B and Qwen3.5 4B. The new default `auto` takes the model **recommended for this computer** (cores and memory): Qwen3.5 0.8B up to 2 cores or under 6 GB RAM, Qwen3.5 4B from 8 cores and 12 GB, Qwen3.5 2B otherwise. Alcedo NVR's AI guide shows the choice and the recommendation.
+- **Uninstall models**: switching no longer deletes the previous model (switching back needs no download); models are removed in the guide instead. The Qwen2.5-VL 3B of earlier versions is kept and moved into its own folder - no new download.
+- Qwen3.5 models answer directly (no "thinking" first - faster, and the answer fits the verdict).
+- Model management for Alcedo NVR on port 8081 (inside Home Assistant only).
+
 ## 0.3.0 - 2026-12-09
 
 - **Recordings come first**: the AI engine runs at a lower priority and, with *threads* on 0 (automatic), uses all processor cores but one. On smaller machines alarm recordings no longer lose frames while the AI works, and the AI no longer competes with them.

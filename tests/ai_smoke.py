@@ -23,6 +23,9 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "alcedo_nvr" / "rootfs" / "ap
 from alcedo.config import LlmConfig
 from alcedo.llm import LlmReviewer
 
+# models that must recognise the person in the test picture (the smallest ones only warn)
+STRICT = {"standard", "qwen25vl_3b", "qwen35_2b", "qwen35_4b"}
+
 
 def picture() -> bytes:
     """A simple scene: a person (head + body) in front of a garage."""
@@ -129,15 +132,30 @@ async def main(url: str, model: str) -> None:
         print(
             f"decision: person seen={person}, alarm={verdict.alarm} (rule: alarm only for people)"
         )
-        if model == "standard" and not person:
-            raise SystemExit("the standard model did not recognise the person")
+        if model in STRICT and not person:
+            raise SystemExit(f"model '{model}' did not recognise the person")
+        if not person:
+            print(f"WARNING: model '{model}' did not recognise the person", flush=True)
         echo = verdict.description.lower().strip(" .") in ("one short sentence", "one sentence")
         if echo:
             print(
                 f"WARNING: model '{model}' copied the placeholder instead of describing", flush=True
             )
-            if model == "standard":
-                raise SystemExit("the standard model did not describe the picture")
+            if model in STRICT:
+                raise SystemExit(f"model '{model}' did not describe the picture")
+
+        # model management (port 8081): the active model is listed as installed
+        manage = url.rsplit(":", 1)[0] + ":8081"
+        async with session.get(f"{manage}/models") as r:
+            info = await r.json(content_type=None)
+        print("models:", json.dumps(info)[:600], flush=True)
+        expected = {"standard": "qwen25vl_3b"}.get(model, model)
+        if info.get("active") != expected or expected not in info.get("installed", {}):
+            raise SystemExit(f"management API does not list {expected} as active and installed")
+        async with session.delete(f"{manage}/models/{expected}") as r:
+            if r.status != 409:
+                raise SystemExit(f"the model in use could be uninstalled (HTTP {r.status})")
+        print("management API ok", flush=True)
 
 
 if __name__ == "__main__":
