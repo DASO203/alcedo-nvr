@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.23 - 2026-12-17
+
+- **Old files go by their date, not their name.** The retention only deleted what it recognised: recording segments by the time in their name and the files an alarm in the database lists. Everything else stayed for good - pictures and clips of an alarm interrupted by a restart, leftovers (`.part.mp4`) of a clip being built, files from before the event database was reset, files with other names. They counted towards Alcedo's share of the disk, so "disk full" kept cutting the newest continuous recordings instead. Now every file below the storage folder that was last changed before "Keep recordings" is deleted (alarm folder: 7 days at least, for the list pictures), and empty folders with it. Untouched: the export folder and the files of alarms still kept locally (e.g. waiting for their pCloud upload). The log says how many files went and from which folder.
+
 ## 0.9.22 - 2026-12-16
 
 - **The small list pictures go after 7 days**: alarms kept only at the export target kept a small local picture (480 px) for the event list for good. It is now deleted 7 days after the alarm - or at the end of "Keep recordings" if that is longer. The alarm stays in the list and is still played from the export target, just without a picture of its own (like older alarms found at the export target).

@@ -492,6 +492,9 @@ def test_disk_pressure_never_deletes_events_for_other_data(tmp_path, monkeypatch
         async def oldest(self, n):
             return [{"id": f"e{i}", "images": []} for i in range(n)]
 
+        async def local_files(self):
+            return set()
+
         async def delete(self, event_id):
             deleted.append(event_id)
 

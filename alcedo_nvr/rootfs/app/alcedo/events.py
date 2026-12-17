@@ -224,6 +224,22 @@ class EventStore:
         async with self._lock:
             return await asyncio.to_thread(_q)
 
+    async def local_files(self) -> set[str]:
+        """Files of alarms whose media is still local (not yet only at an export target)."""
+
+        def _q() -> set[str]:
+            files: set[str] = set()
+            rows = self._db.execute(f"SELECT data FROM events WHERE {_NOT_PRUNED}")  # noqa: S608
+            for (data,) in rows:
+                ev = json.loads(data)
+                for path in (ev.get("clip_path"), ev.get("snapshot_path"), *ev.get("images", [])):
+                    if path:
+                        files.add(str(path))
+            return files
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
     async def oldest(self, n: int) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
             rows = self._db.execute(

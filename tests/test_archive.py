@@ -301,3 +301,50 @@ def test_list_picture_stays_as_long_as_keep_recordings(tmp_path, monkeypatch):
         store.close()
 
     asyncio.run(run())
+
+
+def test_old_files_go_by_their_date(tmp_path, monkeypatch):
+    """Files older than "Keep recordings" go by their date - also those no alarm knows."""
+    import os
+    import time
+
+    from alcedo.storage import Retention
+
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+    old = time.time() - 10 * 86400
+
+    def file(rel: str, mtime: float = old) -> Path:
+        path = tmp_path / "rec" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * 100)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        cfg = _cfg(
+            tmp_path,
+            retention_days=7,
+            export_local=False,
+            export_local_path=str(tmp_path / "rec/export"),
+        )
+        orphan = file("events/einfahrt/2026-12-01/2026-12-01_10-00-00_Einfahrt.jpg")
+        part = file("events/einfahrt/2026-12-01/2026-12-01_10-00-00_Einfahrt.part.mp4")
+        odd = file("segments/einfahrt/recording-old.mp4")
+        lapse = file("timelapse/parts/x.txt")
+        fresh = file("events/einfahrt/2026-12-16/new.jpg", time.time())
+        exported = file("export/2026-12-01_10-00-00_Einfahrt.mp4")
+        # an alarm still kept locally (e.g. waiting for its pCloud upload): stays
+        waiting = file("events/einfahrt/2026-12-02/2026-12-02_08-00-00_Einfahrt.mp4")
+        await store.save_raw(
+            {"id": "w", "camera": "einfahrt", "start": time.time(), "clip_path": str(waiting)}
+        )
+        retention = Retention(cfg, store)
+        await retention.run_once()
+        assert not orphan.exists() and not part.exists() and not odd.exists()
+        assert not lapse.exists() and not orphan.parent.exists()  # empty old day folder too
+        assert fresh.exists() and exported.exists() and waiting.exists()
+        assert (tmp_path / "rec/segments/einfahrt").is_dir()  # a camera's folder stays
+        store.close()
+
+    asyncio.run(run())

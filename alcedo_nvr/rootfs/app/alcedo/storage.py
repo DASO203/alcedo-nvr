@@ -3,6 +3,9 @@
 * Event-only cameras keep just a short ring buffer of segments (pre-roll).
 * Continuous cameras keep segments for ``retention_days``.
 * Events (snapshot + clip) are kept for ``retention_days``.
+* Besides, every file below the storage folder that was last changed before
+  ``retention_days`` goes by its date (not its name) - also leftovers no alarm
+  knows. Only files of alarms still kept locally and the export folder stay.
 * ``max_storage_percent`` is Alcedo's own share of the disk. Only when Alcedo's
   data is above it, the oldest recordings and then the oldest events are removed
   (at most EVENTS_PER_RUN events per run). The export folder is never touched.
@@ -70,6 +73,53 @@ def remove_empty_days(events: Path, before: float) -> int:
                     removed += 1
             except OSError:
                 continue
+    return removed
+
+
+def sweep_old_files(
+    storage: Path, cutoffs: dict[str, float], default: float, keep: set[str], skip: Path
+) -> dict[str, list[int]]:
+    """Delete every file below *storage* last changed before its folder's cutoff (blocking).
+
+    Goes by the modification time, not by the name: whatever the retention
+    does not know (leftovers of a restart mid-alarm, files of an older event
+    database, odd names) goes too. *cutoffs* per top folder (``events``,
+    ``segments``, ...), *default* for the rest. Never touched: the export
+    folder (*skip*), symlinks, and *keep* (alarms whose media is still local
+    - the retention decides about them). Empty old folders are removed.
+    Returns top folder -> [files, bytes].
+    """
+    removed: dict[str, list[int]] = {}
+    emptied: set[str] = set()  # folders this run deleted something in (fresh mtime now)
+    skip_s = str(skip)
+    for root, _dirs, files in os.walk(storage, topdown=False):
+        rel = Path(root).relative_to(storage).parts
+        if root == skip_s or root.startswith(skip_s + os.sep):
+            continue
+        top = rel[0] if rel else ""
+        cutoff = cutoffs.get(top, default)
+        for name in files:
+            path = os.path.join(root, name)
+            if path in keep:
+                continue
+            try:
+                st = os.lstat(path)
+                if os.path.islink(path) or st.st_mtime >= cutoff:
+                    continue
+                os.unlink(path)
+            except OSError:
+                continue
+            emptied.add(root)
+            entry = removed.setdefault(top or ".", [0, 0])
+            entry[0] += 1
+            entry[1] += st.st_size
+        # empty folders that were old or emptied now (not one just made for a new
+        # alarm) - never the top folders nor a camera's segment folder
+        if len(rel) >= 2 and not (top == "segments" and len(rel) == 2):
+            with contextlib.suppress(OSError):
+                if not os.listdir(root) and (root in emptied or os.stat(root).st_mtime < cutoff):
+                    os.rmdir(root)
+                    emptied.add(os.path.dirname(root))
     return removed
 
 
@@ -175,9 +225,33 @@ class Retention:
             for event in await self._store.with_list_picture(now - keep_pictures):
                 await self.archive.remove_list_pictures(event)
         await asyncio.to_thread(remove_empty_days, storage / "events", now - 86400)
+        if storage.is_dir():
+            await self._sweep(storage, now, keep_events)
         if storage.exists():
             await self._disk_pressure(storage)
         self.last_run = now
+
+    async def _sweep(self, storage: Path, now: float, keep_events: float) -> None:
+        """Whatever is older than "Keep recordings" by its date goes - also what no alarm knows."""
+        keep = await self._store.local_files()
+        keep |= {f"{p}{THUMB_SUFFIX}" for p in keep}
+        cutoffs = {
+            # small list pictures of alarms kept at the export target: 7 days at least
+            "events": now - max(keep_events, LIST_PICTURE_DAYS * 86400),
+            "tmp": now - 3600,
+        }
+        export = Path(self._cfg.export.local_path)
+        removed = await asyncio.to_thread(
+            sweep_old_files, storage, cutoffs, now - keep_events, keep, export
+        )
+        if removed:
+            self.deleted_segments += removed.get("segments", [0])[0]
+            _LOGGER.info(
+                'Retention: removed %d files older than "Keep recordings" (%.2f GB) - %s',
+                sum(n for n, _ in removed.values()),
+                sum(b for _, b in removed.values()) / 1e9,
+                ", ".join(f"{top}: {n}" for top, (n, _) in sorted(removed.items())),
+            )
 
     async def _disk_pressure(self, storage: Path) -> None:
         """Free space - but only Alcedo's own data, and only as much as needed."""
