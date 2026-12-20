@@ -348,3 +348,58 @@ def test_old_files_go_by_their_date(tmp_path, monkeypatch):
         store.close()
 
     asyncio.run(run())
+
+
+def test_pcloud_sync_watching_the_recording_folder():
+    """The web UI shows which of Alcedo's folders pCloud Sync uploads as well."""
+    from alcedo.archive import watched_storage
+
+    sync = {
+        "remote_folder": "/HomeAssistant/Sync",
+        "watch": [
+            {"local": "/media", "remote": "media"},
+            {"local": "/media/frigate", "remote": "frigate"},  # not Alcedo's
+            {"local": "/media/alcedo/export", "remote": "alcedo"},  # the hand-over folder
+        ],
+        "exclude": ["*.tmp", "segments"],
+    }
+    found = watched_storage("/media/alcedo", sync)
+    assert [w["local"] for w in found] == ["/media"]
+    folders = {f["name"]: f for f in found[0]["folders"]}
+    assert folders["events"] == {
+        "name": "events",
+        "remote": "/HomeAssistant/Sync/media/alcedo/events",
+        "excluded": False,
+    }
+    assert folders["segments"]["excluded"]
+    # "alcedo" in the exclude patterns leaves all of them out
+    sync["exclude"] = ["alcedo"]
+    assert all(f["excluded"] for f in watched_storage("/media/alcedo", sync)[0]["folders"])
+    # watching the recording folder itself
+    sync = {"remote_folder": "/", "watch": [{"local": "/media/alcedo", "remote": "nvr"}]}
+    folders = {f["name"]: f for f in watched_storage("/media/alcedo", sync)[0]["folders"]}
+    assert folders["segments"]["remote"] == "/nvr/segments" and not folders["segments"]["excluded"]
+
+
+def test_pcloud_status_and_counts(tmp_path, monkeypatch):
+    """The integration's report is kept; the store counts alarms in pCloud and waiting."""
+    monkeypatch.setattr(archive_mod, "STATE_FILE", tmp_path / "archive.json")
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        arch = Archive(_cfg(tmp_path), store, lambda m: None, lambda: {})
+        assert arch.pcloud_status is None
+        arch.set_pcloud_mode(
+            "all", True, {"installed": True, "folder": "/HomeAssistant/Sync/alcedo"}
+        )
+        assert arch.pcloud_status["folder"] == "/HomeAssistant/Sync/alcedo"
+        assert arch.pcloud_status["reported"] > 0
+        again = Archive(_cfg(tmp_path), store, lambda m: None, lambda: {})  # after a restart
+        assert again.pcloud_status["installed"] and again.pcloud_mode == "all"
+        await store.save_raw({"id": "a", "camera": "c", "start": 1, "archive": {"pcloud": ["/x"]}})
+        await store.save_raw({"id": "b", "camera": "c", "start": 2, "retire_pending": True})
+        await store.save_raw({"id": "c", "camera": "c", "start": 3})
+        assert await store.pcloud_counts() == {"in_pcloud": 1, "waiting": 1}
+        store.close()
+
+    asyncio.run(run())

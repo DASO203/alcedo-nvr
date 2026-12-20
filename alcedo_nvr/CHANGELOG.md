@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.24 - 2026-12-20
+
+- **pCloud in the web UI** (*Settings → pCloud*, needs the Alcedo NVR integration 0.9.7): whether uploads are on and work, **what** goes to pCloud (confirmed or all alarms), **where** (the full pCloud folder), what happens to the copy on this disk, the number of uploads, the last upload and the last error, and how many alarms are in pCloud or wait for their upload.
+- **Warning when pCloud Sync uploads the recording folder as well**: if one of its watch folders contains Alcedo's folder (e.g. all of `/media`), the web UI lists which folders go where in pCloud - the short buffer before alarms and a second copy of the alarms - and which exclude pattern leaves them out. It also warns if pCloud Sync would delete Alcedo's files after its upload.
+- Each alarm says whether it is in pCloud (and in which folder) or waits for its upload.
+- **Link Home Assistant sensors to a camera** (camera → *Settings → Alarms from Home Assistant*, needs the Alcedo NVR integration 0.9.7): any motion sensor, doorbell, person / vehicle detection or event entity of any integration (Ring, ring-mqtt, Reolink, Zigbee, templates ...) starts the camera's alarms - e.g. a motion sensor in the garden for a camera without its own alarms. Sensors linked automatically (same device) are listed too.
+- **Alcedo's motion detection on the stream can be switched off** per camera: then only the linked sensors (and the camera's own alarms) start alarms.
+- **A Ring stream from ring-mqtt added as a normal camera** is recognised: Ring's motion and doorbell sensors start its alarms, and the camera settings explain why it should be added as a Ring camera (as a normal camera the stream stays open all the time, which pauses Ring's own motion detection - odd or missing alarms).
+
 ## 0.9.23 - 2026-12-17
 
 - **Old files go by their date, not their name.** The retention only deleted what it recognised: recording segments by the time in their name and the files an alarm in the database lists. Everything else stayed for good - pictures and clips of an alarm interrupted by a restart, leftovers (`.part.mp4`) of a clip being built, files from before the event database was reset, files with other names. They counted towards Alcedo's share of the disk, so "disk full" kept cutting the newest continuous recordings instead. Now every file below the storage folder that was last changed before "Keep recordings" is deleted (alarm folder: 7 days at least, for the list pictures), and empty folders with it. Untouched: the export folder and the files of alarms still kept locally (e.g. waiting for their pCloud upload). The log says how many files went and from which folder.

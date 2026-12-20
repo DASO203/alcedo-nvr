@@ -58,6 +58,9 @@ class CameraConfig:
     mask_unknown: str = "apply"  # bound masks while the orientation is unknown
     mask_recordings: bool = True  # also black out recordings (re-encodes)
     wired: bool | None = None  # Ring: True mains, False battery, None ask ring-mqtt
+    # Home Assistant sensors that start alarms (settings.json, any integration)
+    sensors: tuple[str, ...] = ()
+    own_motion: bool = True  # Alcedo's motion detection on the stream (settings.json)
 
     # ------------------------------------------------------------ stream urls
 
@@ -109,6 +112,8 @@ class CameraConfig:
 
     @property
     def uses_motion(self) -> bool:
+        if not self.own_motion:
+            return False  # only the camera's alarms and linked Home Assistant sensors
         return self.detect in ("motion", "both") or (
             self.detect == "camera" and self.type == "generic"
         )
@@ -139,6 +144,8 @@ class CameraConfig:
             "detect": self.detect,
             "objects": list(self.objects),
             "motion_sensitivity": self.motion_sensitivity,
+            "sensors": list(self.sensors),
+            "own_motion": self.own_motion,
             "ptz": self.ptz,
             "masks": [
                 {"id": m.id, "name": m.name, "rects": [list(r) for r in m.rects], "view": m.view}
@@ -336,6 +343,8 @@ def parse_options(
                 mask_unknown=extra.get("mask_unknown", "apply"),
                 mask_recordings=bool(extra.get("mask_recordings", True)),
                 wired=wired,
+                sensors=tuple(str(s) for s in extra.get("sensors") or []),
+                own_motion=bool(extra.get("own_motion", True)),
             )
         )
     return AppConfig(

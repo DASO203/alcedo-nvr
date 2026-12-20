@@ -16,7 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .app_options import EDITABLE, public as public_options, validate_changes
-from .archive import THUMB_SUFFIX, Archive, answer as archive_answer
+from .archive import THUMB_SUFFIX, Archive, answer as archive_answer, watched_storage
 from .builtin_ai import SupervisorError
 from .config import LlmConfig, parse_options, redact
 from .export import Exporter
@@ -137,6 +137,7 @@ class Api:
         r.add_post(f"{prefix}/cameras", self.cameras_add)
         r.add_post(f"{prefix}/cameras/probe", self.cameras_probe)
         r.add_get(f"{prefix}/cameras/offers", self.offers_list)
+        r.add_get(f"{prefix}/ha/sensors", self.ha_sensors_list)
         r.add_post(f"{prefix}/cameras/offers/add", self.offers_add)
         r.add_post(f"{prefix}/cameras/offers/hide", self.offers_hide)
         r.add_post(f"{prefix}/cameras/{{camera}}/check", self.camera_check)
@@ -154,6 +155,8 @@ class Api:
         r.add_delete(f"{prefix}/cameras/{{camera}}", self.camera_remove)
         if prefix == "/api":
             r.add_post(f"{prefix}/cameras/offers", self.offers_update)
+            # the integration: Home Assistant sensors that can start alarms
+            r.add_post(f"{prefix}/ha/sensors", self.ha_sensors_update)
             r.add_get(f"{prefix}/cameras/{{camera}}/stream", self.camera_stream)
             r.add_get(f"{prefix}/ws", self.websocket)
             # the integration: what it uploads to pCloud, finished uploads, answers
@@ -356,7 +359,8 @@ class Api:
         )
 
     async def camera_settings_update(self, request: web.Request) -> web.Response:
-        """Body: any of ptz, masks, mask_unknown, mask_recordings (works for every camera)."""
+        """Body: any of ptz, masks, mask_unknown, mask_recordings, wired, sensors, own_motion
+        (works for every camera)."""
         cam = self._camera(request)
         try:
             body = await request.json()
@@ -686,8 +690,11 @@ class Api:
         body = await request.json()
         if self.app.archive is not None:
             links = body.get("pcloud_links")
+            status = body.get("pcloud_status")
             self.app.archive.set_pcloud_mode(
-                str(body.get("pcloud", "off")), None if links is None else bool(links)
+                str(body.get("pcloud", "off")),
+                None if links is None else bool(links),
+                status if isinstance(status, dict) else None,
             )
         return web.json_response({"ok": True})
 
@@ -709,10 +716,20 @@ class Api:
 
     async def archive_status(self, request: web.Request) -> web.Response:
         arch = self.app.archive
+        status = arch.pcloud_status
+        sync = (status or {}).get("sync")
         return web.json_response(
             {
                 "delete_local": arch.delete_local,
+                "retention_days": self.app.cfg.retention_days,
                 "pcloud": arch.pcloud_mode,
+                "pcloud_status": status,
+                "pcloud_counts": await self.app.store.pcloud_counts(),
+                "storage_path": self.app.cfg.storage_path,
+                # pCloud Sync folders that take Alcedo's files as well (a second upload)
+                "pcloud_watch": watched_storage(self.app.cfg.storage_path, sync)
+                if isinstance(sync, dict)
+                else [],
                 "targets": arch.app_targets(),
                 "last_import": arch.last_import,
                 "last_import_error": arch.last_import_error,
@@ -892,6 +909,35 @@ class Api:
         return web.json_response(result)
 
     # --------------------------------------------------------------- cameras from HA
+
+    async def ha_sensors_update(self, request: web.Request) -> web.Response:
+        """The integration: sensors that can start alarms, and which ones do now.
+
+        Body: {sensors: [{entity_id, name, device, integration, kind}],
+        links: {entity_id: [camera id, label]}}.
+        """
+        body = await request.json()
+        sensors = [
+            {
+                k: str(s.get(k) or "")[:200]
+                for k in ("entity_id", "name", "device", "integration", "kind")
+            }
+            for s in body.get("sensors") or []
+            if isinstance(s, dict) and s.get("entity_id")
+        ][:2000]
+        links = {
+            str(e): [str(v[0]), str(v[1])]
+            for e, v in (body.get("links") or {}).items()
+            if isinstance(v, list) and len(v) == 2
+        }
+        self.app.ha_sensors = {"sensors": sensors, "links": links, "updated": time.time()}
+        return web.json_response({"ok": True})
+
+    async def ha_sensors_list(self, request: web.Request) -> web.Response:
+        """For the web UI: sensors to link, and the links in use (automatic ones too)."""
+        return web.json_response(
+            getattr(self.app, "ha_sensors", None) or {"sensors": [], "links": {}, "updated": None}
+        )
 
     async def offers_update(self, request: web.Request) -> web.Response:
         """Body: {"cameras": [{key, name, origin, address, camera}]} - from the integration."""

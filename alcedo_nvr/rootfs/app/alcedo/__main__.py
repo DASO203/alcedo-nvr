@@ -108,6 +108,7 @@ class AlcedoApp:
         self.settings = settings or Settings()
         self.pulls = pulls or PullJobs()  # survives camera restarts
         self.offers = offers or Offers()  # cameras found in Home Assistant
+        self.ha_sensors: dict | None = None  # sensors the integration offers (web UI)
         self.builtin = builtin or BuiltinAI()  # the "Alcedo AI" companion app
         self.app_options = AppOptions(self.builtin)  # Configuration tab <-> web UI
         self.order: list[str] = self.settings.load()["order"]  # display order

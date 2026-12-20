@@ -151,6 +151,7 @@
   .note { padding: 12px 14px; border-radius: var(--r-m); font-size: 13.5px; background: rgba(160, 205, 255, .06); border: 1px solid var(--stroke); }
   .note.warn { background: rgba(245, 130, 40, .1); border-color: rgba(245, 130, 40, .35); }
   .note.bad { background: rgba(255, 90, 78, .12); border-color: rgba(255, 90, 78, .35); }
+  .bad:not(.note):not(.dot) { color: var(--bad); }
   .note.ok { background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .3); }
   .range { width: 100%; accent-color: var(--teal); }
   code { font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: rgba(160, 205, 255, .1); padding: 2px 7px; border-radius: 7px; word-break: break-all; }
@@ -850,6 +851,8 @@ async function openEvent(id) {
       ${v ? `<div class="note">${esc(v.description)}<div class="faint small" style="margin-top:4px">Confidence ${Math.round(v.confidence * 100)} % · reviewed in ${v.seconds} s</div></div>` : ""}
       ${!e.clip_path && e.capture !== "images" && e.state === "done" ? `<div class="note small">No video for this alarm – the recording had no pictures for this moment (e.g. the stream did not start in time), only the pictures were kept.</div>` : ""}
       <div id="ev-video-err"></div>
+      ${!e.pruned && (e.archive || {}).pcloud ? `<div class="faint small">☁️ Also in pCloud: <code>${esc(String(e.archive.pcloud[0] || "").replace(/\/[^/]*$/, "/"))}</code></div>` : ""}
+      ${e.retire_pending ? `<div class="faint small">⏳ Waiting for the pCloud upload – the alarm stays here until the integration reports it.</div>` : ""}
       ${e.pruned ? `<div class="faint small">☁️ Kept at the export target (${esc(Object.keys(e.archive || {}).map(t => ({ local: "folder", pcloud: "pCloud" })[t] || t.toUpperCase()).join(", ") || "export")}) – played from there${e.imported ? " · found there later" : ""}.</div>` : ""}
     </div>`, true);
   $$("[data-img]", sheet).forEach(img => { img.onclick = () => { const big = $("#ev-big", sheet); if (big) big.src = img.src; else window.open(img.src, "_blank"); }; });
@@ -964,7 +967,8 @@ async function storageSettings() {
         <button class="btn" id="st-test">Test export</button>
         <button class="btn" id="st-import" title="Alarms Alcedo deleted already come back into the event list – played from the export target">Find older alarms at the export target</button>
       </div>
-      <div id="st-result"></div></div>`;
+      <div id="st-result"></div></div>
+    <div class="group"><div class="label">pCloud</div><div id="st-pcloud"><div class="faint small">Loading …</div></div></div>`;
   const inputs = $$("[data-k]", body), save = $("#st-save", sheet);
   const value = el => el.type === "checkbox" ? el.checked : el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
   const collect = (onlyChanged = true) => {
@@ -995,20 +999,61 @@ async function storageSettings() {
   };
   sync();
   const archiveLine = a => {
-    const pc = { confirmed: "confirmed alarms", all: "all alarms" }[a.pcloud];
     const when = a.last_import ? new Date(a.last_import * 1000).toLocaleString() : "not yet";
-    $("#st-archive", body).innerHTML = `pCloud (Alcedo NVR integration): ${pc ? `uploads ${pc}` : "off"} · older alarms looked for: ${when}`
+    $("#st-archive", body).innerHTML = `Older alarms looked for at the export targets: ${when}`
       + (a.imported ? ` · ${a.imported} found` : "") + (a.last_import_error ? ` · <span class="bad">${esc(a.last_import_error)}</span>` : "")
       + (o.export_local && a.pcloud !== "off" ? `<br>Tip: with pCloud uploads by the integration, the copy in the export folder is a second copy on this disk – switch "Copy to a folder" off, or let pCloud Sync delete it after its upload.` : "");
   };
-  api("ui/archive").then(archiveLine).catch(() => {});
+  const pcloudCard = a => {
+    const box = $("#st-pcloud", body), st = a.pcloud_status;
+    if (!box) return;
+    if (!st) {
+      box.innerHTML = `<div class="note small">No report from the <b>Alcedo NVR integration</b> yet. Alcedo uploads to pCloud through it and the <b>pCloud Sync</b> integration – install both in Home Assistant, then choose what goes to pCloud under <i>Settings → Devices &amp; services → Alcedo NVR → Configure → pCloud</i>.</div>`;
+      return;
+    }
+    const c = a.pcloud_counts || {}, at = t => t ? new Date(t * 1000).toLocaleString() : "never";
+    const row = (label, value) => `<div class="row"><div class="grow"><span class="muted small">${label}</span><span>${value}</span></div></div>`;
+    const stale = Date.now() / 1000 - (st.reported || 0) > 15 * 60;
+    const state = !st.installed ? `<div class="note bad small">pCloud Sync is not installed or not loaded in Home Assistant – nothing goes to pCloud.</div>`
+      : a.pcloud === "off" ? `<div class="note small">pCloud uploads are <b>off</b> – switch them on under <i>Settings → Devices &amp; services → Alcedo NVR → Configure → pCloud</i>.</div>`
+      : `<div class="note ok small">pCloud uploads are on – through the Alcedo NVR and pCloud Sync integrations.</div>`;
+    const what = { confirmed: "Confirmed alarms (the AI said “alarm”, or no AI review)", all: "All alarms" }[a.pcloud] || "Nothing";
+    let html = state + (stale ? `<div class="note warn small" style="margin-top:8px">The integration last reported ${at(st.reported)} – Home Assistant or the integration may not be connected right now.</div>` : "");
+    html += `<div class="glass list" style="margin-top:10px">`
+      + row("What goes to pCloud", `${esc(what)}<span class="faint small"> – the video and/or pictures of each alarm, as set per camera. Recordings in between alarms are not uploaded.</span>`)
+      + (a.pcloud !== "off" ? row("Where in pCloud", `<code>${esc(st.folder || "–")}</code><span class="faint small"> – one folder for all cameras, the file names carry date, time and camera</span>`) : "")
+      + row("Copy on this disk", a.delete_local ? "Deleted as soon as the alarm is in pCloud – it stays in the list and is played from pCloud"
+        : `Kept here for ${a.retention_days} days, then only in pCloud (played from there)`)
+      + row("Uploads", `${st.uploads} since Home Assistant started · last: ${at(st.last_upload)}`)
+      + row("Alarms", `${c.in_pcloud || 0} in pCloud · ${c.waiting || 0} waiting for their upload`)
+      + (st.last_error ? row("Last error", `<span class="bad">${esc(st.last_error)}</span>`) : "")
+      + `</div>`;
+    // pCloud Sync folders that take the recording folder as well
+    const name = (a.storage_path || "").split("/").filter(Boolean).pop() || "alcedo";
+    for (const w of a.pcloud_watch || []) {
+      const shown = w.folders.filter(f => f.name !== "export" || o.export_local);
+      const open = shown.filter(f => !f.excluded);
+      if (!open.length) {
+        html += `<div class="note ok small" style="margin-top:8px">pCloud Sync watches <code>${esc(w.local)}</code> but leaves Alcedo's folders out.</div>`;
+        continue;
+      }
+      html += `<div class="note warn small" style="margin-top:8px"><b>pCloud Sync uploads the recording folder as well</b> – it watches <code>${esc(w.local)}</code>:
+        <div style="margin:6px 0;display:grid;gap:4px">${shown.map(f => `<div>${esc(f.name)}/ → ${f.excluded ? `<span class="faint">left out</span>` : `<code>${esc(f.remote)}</code>`}</div>`).join("")}</div>
+        <span class="muted">segments/ is only the short buffer before alarms and changes all the time; events/ is a second copy of what the integration uploads (and files deleted right after their upload can be missed).
+        Add <code>${esc(name)}</code> to the <i>Exclude patterns</i> of pCloud Sync (<i>Settings → Devices &amp; services → pCloud Sync → Configure</i>).</span>
+        ${st.sync && st.sync.delete_after_upload ? `<div class="bad" style="margin-top:6px">pCloud Sync deletes files after its upload – here that means Alcedo's recordings and alarms.</div>` : ""}</div>`;
+    }
+    box.innerHTML = html;
+  };
+  const loadArchive = () => api("ui/archive").then(a => { archiveLine(a); pcloudCard(a); }).catch(() => {});
+  loadArchive();
   $("#st-import", body).onclick = async ev => {
     const btn = ev.currentTarget, box = $("#st-result", body);
     btn.disabled = true; box.innerHTML = `<div class="muted small" style="margin-top:8px">Looking at the export targets …</div>`;
     try {
       const r = await api("ui/archive/import", { method: "POST" });
       box.innerHTML = `<div class="note ${r.error ? "bad" : ""} small" style="margin-top:8px">${r.error ? esc(r.error) : r.added ? `${r.added} older alarm(s) found – they are in the event list now.` : "No other alarms found at the export targets."}</div>`;
-      api("ui/archive").then(archiveLine).catch(() => {});
+      loadArchive();
     } catch (err) { box.innerHTML = `<div class="note bad small" style="margin-top:8px">${esc(err.message)}</div>`; }
     btn.disabled = false;
   };
@@ -1146,7 +1191,9 @@ async function settingsTab(cam, body, sheet) {
         <div id="check-out"></div></div><button class="btn s" id="check-stream">Check</button></div>
       <div class="row tap" id="open-masks"><div class="ico orange">${icon("mask")}</div><div class="grow"><b>Privacy zones</b>
         <span class="muted small">${n ? `${n} zone${n > 1 ? "s" : ""} – also bound to camera orientations` : "Black out areas – optionally only at a certain camera orientation"}</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
-    </div></div>
+    </div>
+    <div class="group" style="margin-top:14px"><div class="label">Alarms from Home Assistant</div><div id="ha-links"><div class="muted small">Loading …</div></div></div>
+    </div>
     <footer><button class="btn danger" id="rm">Remove</button><span class="spacer"></span><button class="btn primary" id="save">Save</button></footer>`;
   if (managed) bindSettings(body, s);
   let ptzMode = extra.ptz || "auto";
@@ -1165,6 +1212,44 @@ async function settingsTab(cam, body, sheet) {
          r.battery == null ? "power unknown" : r.battery ? `battery${r.battery_level ? ` ${esc(r.battery_level)} %` : ""}` : "mains",
          info.wirelessSignal != null ? `Wi-Fi ${esc(info.wirelessSignal)}` : ""].filter(Boolean).join(" · ");
   }).catch(err => { const el = $("#ring-info", body); if (el) el.textContent = `ring-mqtt: ${err.message}`; });
+  // Home Assistant sensors that start alarms of this camera (any integration)
+  let sensors = [...(extra.sensors || [])], ownMotion = extra.own_motion !== false;
+  const ringStream = cam.type !== "ring" && /:8554\/[^/]+_(live|event)$/i.test(cam.stream_id || "");
+  const KIND = { ding: "Doorbell", motion: "Motion", person: "Person", vehicle: "Vehicle", animal: "Animal", package: "Package" };
+  let ha = { sensors: [], links: {}, updated: null };
+  const renderLinks = () => {
+    const box = $("#ha-links", body);
+    if (!box) return;
+    const byId = Object.fromEntries(ha.sensors.map(x => [x.entity_id, x]));
+    const auto = Object.entries(ha.links).filter(([e, [c]]) => c === cam.id && !sensors.includes(e)).map(([e]) => e);
+    const where = x => [x.device, x.integration].filter(Boolean).join(" · ");
+    const label = e => byId[e] ? `${esc(byId[e].name || e)}<span class="faint small"> · ${esc(where(byId[e]) || e)}</span>` : esc(e);
+    const kind = e => KIND[(ha.links[e] || [])[1] || (byId[e] || {}).kind] || "Sensor";
+    const options = ha.sensors.filter(x => !sensors.includes(x.entity_id) && !auto.includes(x.entity_id))
+      .sort((a, b) => (a.device || a.name).localeCompare(b.device || b.name));
+    const noAlarms = !ownMotion && cam.type === "generic" && !sensors.length && !auto.length;
+    box.innerHTML = `
+      ${ringStream ? `<div class="note warn small" style="margin-bottom:8px"><b>This is a Ring stream from ring-mqtt, added as a normal camera.</b> Alcedo then keeps the stream open all the time – and Ring pauses its own motion detection while a stream is open (battery cameras also drain). That causes odd or missing alarms. Better: remove the camera and add it again with <b>Add camera</b> – Home Assistant offers it as a Ring camera. Alcedo then opens the stream only for alarms and the live view, and Ring's motion and doorbell sensors start the alarms by themselves.</div>` : ""}
+      <div class="muted small" style="margin-bottom:8px">These sensors start an alarm of this camera when they switch on – from any integration (Ring, ring-mqtt, Reolink, Zigbee motion sensors, templates …). Video, pictures and the AI review work as for every alarm.</div>
+      <div class="glass list">
+        ${auto.map(e => `<div class="row"><div class="grow"><b>${label(e)}</b><span class="muted small">${kind(e)} · linked automatically (same device)</span></div></div>`).join("")}
+        ${sensors.map(e => `<div class="row"><div class="grow"><b>${label(e)}</b><span class="muted small">${kind(e)} · linked by you${ha.updated && !byId[e] ? ` · <span class="bad">not found in Home Assistant</span>` : ""}</span></div><button class="btn s" data-unlink="${esc(e)}">Remove</button></div>`).join("")}
+        ${!auto.length && !sensors.length ? `<div class="row"><div class="grow"><span class="muted small">No sensor linked.</span></div></div>` : ""}
+        <div class="row"><div class="grow">${ha.updated
+          ? `<label class="field" style="margin:0"><select id="ha-pick"><option value="">Link a sensor …</option>${options.map(x => `<option value="${esc(x.entity_id)}">${esc(x.name || x.entity_id)} – ${esc(where(x) || x.entity_id)}</option>`).join("")}</select></label>`
+          : `<span class="muted small">The list of Home Assistant sensors comes from the Alcedo NVR integration (0.9.7 or newer) – it has not reported yet.</span>`}</div></div>
+        ${cam.type === "ring" ? "" : `<div class="row"><div class="grow"><b>Alcedo's motion detection on the stream</b><span class="muted small">Off: only the sensors above${cam.type === "generic" ? "" : " and the camera's own alarms"} start alarms – e.g. when a motion sensor is more reliable than the picture.</span></div>
+          <label class="switch"><input type="checkbox" id="own-motion" ${ownMotion ? "checked" : ""}><span></span></label></div>`}
+      </div>
+      ${noAlarms ? `<div class="note warn small" style="margin-top:8px">Without motion detection and without a sensor this camera starts no alarms.</div>` : ""}`;
+    $$("[data-unlink]", box).forEach(b => { b.onclick = () => { sensors = sensors.filter(x => x !== b.dataset.unlink); renderLinks(); }; });
+    const pick = $("#ha-pick", box);
+    if (pick) pick.onchange = () => { if (pick.value) { sensors.push(pick.value); renderLinks(); } };
+    const om = $("#own-motion", box);
+    if (om) om.onchange = () => { ownMotion = om.checked; renderLinks(); };
+  };
+  renderLinks();
+  api("ui/ha/sensors").then(r => { ha = r; renderLinks(); }).catch(() => {});
   $("#open-masks", body).onclick = () => maskEditor(cam, extra);
   $("#check-stream", body).onclick = async ev => {
     const btn = ev.currentTarget, out = $("#check-out", body);
@@ -1187,6 +1272,8 @@ async function settingsTab(cam, body, sheet) {
       const extraChanges = {}, payload = settingsPayload(s);
       if (ptzMode !== (extra.ptz || "auto")) extraChanges.ptz = ptzMode;
       if (cam.type === "ring" && power !== powerOf(extra.wired)) extraChanges.wired = { auto: null, mains: true, battery: false }[power];
+      if (JSON.stringify(sensors) !== JSON.stringify(extra.sensors || [])) extraChanges.sensors = sensors;
+      if (ownMotion !== (extra.own_motion !== false)) extraChanges.own_motion = ownMotion;
       if (managed) await api(`ui/cameras/${enc(cam.id)}`, { method: "PATCH", body: payload });
       if (Object.keys(extraChanges).length) await api(`ui/cameras/${enc(cam.id)}/settings`, { method: "PATCH", body: extraChanges });
       sheet.close(); toast("Saved – the cameras restart briefly"); setTimeout(refresh, 3000);

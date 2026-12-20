@@ -240,6 +240,21 @@ class EventStore:
         async with self._lock:
             return await asyncio.to_thread(_q)
 
+    async def pcloud_counts(self) -> dict[str, int]:
+        """Alarms in pCloud, and alarms that wait for their pCloud upload to finish."""
+
+        def _q() -> dict[str, int]:
+            row = self._db.execute(
+                "SELECT "
+                "coalesce(sum(json_extract(data, '$.archive.pcloud') IS NOT NULL), 0), "
+                "coalesce(sum(coalesce(json_extract(data, '$.retire_pending'), 0) = 1), 0) "
+                "FROM events"
+            ).fetchone()
+            return {"in_pcloud": int(row[0]), "waiting": int(row[1])}
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
     async def oldest(self, n: int) -> list[dict[str, Any]]:
         def _q() -> list[dict[str, Any]]:
             rows = self._db.execute(

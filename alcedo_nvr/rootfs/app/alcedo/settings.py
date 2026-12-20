@@ -23,6 +23,9 @@ MAX_MASKS = 16
 MAX_RECTS = 8
 PTZ_MODES = ("auto", "on", "off")
 UNKNOWN_POLICIES = ("apply", "skip")
+# Home Assistant entities that start alarms of a camera (any integration)
+SENSOR_ID = re.compile(r"^(binary_sensor|event)\.[a-z0-9_]{1,200}$")
+MAX_SENSORS = 20
 _ID = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
@@ -146,6 +149,18 @@ def validate_camera_settings(raw: Any) -> dict[str, Any]:
         out["mask_unknown"] = raw["mask_unknown"]
     if "mask_recordings" in raw:
         out["mask_recordings"] = bool(raw["mask_recordings"])
+    if "sensors" in raw:
+        sensors = raw["sensors"]
+        if not isinstance(sensors, list) or len(sensors) > MAX_SENSORS:
+            raise ValueError(f"sensors: a list of at most {MAX_SENSORS} entity ids")
+        out["sensors"] = []
+        for item in sensors:
+            if not SENSOR_ID.match(str(item)):
+                raise ValueError(f"sensors: {item!r} is no binary_sensor or event entity")
+            if item not in out["sensors"]:
+                out["sensors"].append(str(item))
+    if "own_motion" in raw:
+        out["own_motion"] = bool(raw["own_motion"])
     if "wired" in raw:
         # Ring power supply: true mains, false battery, null automatic (ring-mqtt)
         out["wired"] = None if raw["wired"] is None else bool(raw["wired"])

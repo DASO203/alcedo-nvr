@@ -839,3 +839,29 @@ def test_companion_keeps_models_and_uninstalls(tmp_path, monkeypatch):
     assert run.uninstall("qwen25vl_3b") == 20
     assert run.installed() == {"qwen35_08b": 10}
     assert run.resolve("standard") == "qwen25vl_3b" and run.resolve("qwen35_2b") == "qwen35_2b"
+
+
+def test_home_assistant_sensors_linked_to_a_camera():
+    """Sensors of any integration start a camera's alarms; own motion detection can go off."""
+    import pytest
+
+    from alcedo.config import parse_options
+    from alcedo.settings import validate_camera_settings
+
+    ok = validate_camera_settings(
+        {
+            "sensors": ["binary_sensor.hof_motion", "event.door_ding", "binary_sensor.hof_motion"],
+            "own_motion": False,
+        }
+    )
+    assert ok == {"sensors": ["binary_sensor.hof_motion", "event.door_ding"], "own_motion": False}
+    for bad in (["light.kitchen"], "binary_sensor.x", ["binary_sensor.X Y"]):
+        with pytest.raises(ValueError):
+            validate_camera_settings({"sensors": bad})
+    cams = [{"name": "Hof", "type": "generic", "rtsp_main": "rtsp://x:8554/abc_live"}]
+    cfg = parse_options({"cameras": cams}, [], {"cameras": {"hof": ok}})
+    cam = cfg.cameras[0]
+    assert cam.sensors == ("binary_sensor.hof_motion", "event.door_ding")
+    assert not cam.uses_motion and cam.uses_camera_events  # alarms only from the sensors
+    assert cam.public_dict()["sensors"] == list(cam.sensors)
+    assert parse_options({"cameras": cams}, [], {}).cameras[0].uses_motion  # default: on

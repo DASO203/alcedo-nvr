@@ -21,6 +21,7 @@ import asyncio
 from collections.abc import Callable
 import contextlib
 from datetime import datetime
+import fnmatch
 import ftplib
 import json
 import logging
@@ -106,6 +107,52 @@ def _content_type(name: str) -> str:
     return "video/mp4" if name.endswith(".mp4") else "image/jpeg"
 
 
+def _pattern_hit(relative: str, pattern: str) -> bool:
+    """pCloud Sync's exclude rule: the name, the relative path or a folder in it."""
+    parts = PurePosixPath(relative).parts
+    return (
+        fnmatch.fnmatchcase(parts[-1], pattern)
+        or fnmatch.fnmatchcase(relative, pattern)
+        or any(fnmatch.fnmatchcase(c, pattern) for c in parts[:-1])
+    )
+
+
+def watched_storage(storage: str, sync: dict[str, Any]) -> list[dict[str, Any]]:
+    """pCloud Sync watch folders that also upload Alcedo's own folders (as pCloud Sync does).
+
+    *sync*: what the integration reports of pCloud Sync - remote_folder,
+    watch [{local, remote}], exclude [patterns]. Returns per watch folder
+    the pCloud folder Alcedo's folders go to, and whether a pattern keeps
+    them out: [{local, folders: [{name, remote, excluded}]}].
+    """
+    root = PurePosixPath(storage)
+    remote_root = str(sync.get("remote_folder") or "/")
+    exclude = [str(p) for p in sync.get("exclude") or []]
+    out = []
+    for folder in sync.get("watch") or []:
+        if not isinstance(folder, dict) or not folder.get("local"):
+            continue
+        local = PurePosixPath(str(folder["local"]))
+        if root != local and local not in root.parents:
+            continue  # this watch folder does not contain the recording folder
+        rel = root.relative_to(local)
+        base = posixpath.join(
+            "/", remote_root.strip("/"), str(folder.get("remote") or "").strip("/")
+        )
+        folders = []
+        for name in ("events", "segments", "export", "timelapse"):
+            relative = (rel / name / "x.mp4").as_posix().removeprefix("./")
+            folders.append(
+                {
+                    "name": name,
+                    "remote": posixpath.normpath(posixpath.join(base, str(rel), name)),
+                    "excluded": any(_pattern_hit(relative, p) for p in exclude),
+                }
+            )
+        out.append({"local": str(local), "folders": folders})
+    return out
+
+
 class Archive:
     """Where an alarm's media is, deleting local copies, playing from the target."""
 
@@ -153,9 +200,19 @@ class Archive:
         pCloud Sync uploads the export folder itself (watch folder)."""
         return bool(self._state.get("pcloud_links", self.pcloud_mode != "off"))
 
-    def set_pcloud_mode(self, mode: str, links: bool | None = None) -> None:
+    @property
+    def pcloud_status(self) -> dict[str, Any] | None:
+        """What the integration last reported about its pCloud uploads (or None)."""
+        status = self._state.get("pcloud_status")
+        return status if isinstance(status, dict) else None
+
+    def set_pcloud_mode(
+        self, mode: str, links: bool | None = None, status: dict[str, Any] | None = None
+    ) -> None:
         if links is not None:
             self._state["pcloud_links"] = bool(links)
+        if status is not None:
+            self._state["pcloud_status"] = {**status, "reported": time.time()}
         mode = mode if mode in ("off", "confirmed", "all") else "off"
         if mode != self.pcloud_mode:
             _LOGGER.info("pCloud uploads by the integration: %s", mode)
