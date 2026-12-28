@@ -215,6 +215,10 @@ class Retention:
             for clip in await asyncio.to_thread(lambda: list(tmp.glob("*.mp4"))):
                 if now - clip.stat().st_mtime > 3600:
                     await asyncio.to_thread(clip.unlink, True)
+        if not cfg.keep_rejected:
+            # the AI said "no alarm": gone at once (copies at an export target stay)
+            for event in await self._store.rejected():
+                await self._remove_local(event)
         for event in await self._store.older_than(now - keep_events):
             await self._delete_event(event)
         if self.archive is not None:
@@ -317,6 +321,10 @@ class Retention:
             # the media is at an export target: only the local files go, the alarm stays
             self.deleted_events += 1
             return
+        await self._remove_local(event)
+
+    async def _remove_local(self, event: dict) -> None:
+        """Delete an alarm's local files and its entry."""
         paths = [event.get("clip_path"), event.get("snapshot_path"), *event.get("images", [])]
         for path in paths:
             if path:

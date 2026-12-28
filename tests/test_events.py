@@ -41,7 +41,7 @@ class FakeReviewer:
         return verdict.alarm
 
 
-async def _run(tmp: Path, alarm: bool):
+async def _run(tmp: Path, alarm: bool, **extra):
     opts = {
         "cameras": [{"name": "Tor", "type": "generic", "rtsp_main": "rtsp://x", "record": "off"}],
         "storage_path": str(tmp / "store"),
@@ -54,6 +54,7 @@ async def _run(tmp: Path, alarm: bool):
         "export_local": True,
         "export_local_path": str(tmp / "export"),
         "export_only_confirmed": True,
+        **extra,
     }
     cfg = parse_options(opts)
     store = EventStore(tmp / "events.db")
@@ -106,8 +107,18 @@ def test_confirmed_event_is_exported(tmp_path: Path):
     assert types[0] == "event_start" and "event_verdict" in types and types[-1] == "event_end"
 
 
-def test_rejected_event_is_not_exported(tmp_path: Path):
-    rows, _, _ = asyncio.run(_run(tmp_path, alarm=False))
+def test_rejected_event_is_deleted(tmp_path: Path):
+    rows, published, _ = asyncio.run(_run(tmp_path, alarm=False))
+    assert rows == []  # not in the list or the timeline
+    assert not list((tmp_path / "store").rglob("*.jpg"))  # no pictures left
+    assert not list((tmp_path / "store").rglob("*.mp4"))
+    assert not (tmp_path / "export").exists()
+    end = published[-1]
+    assert end["type"] == "event_end" and end["event"]["removed"] is True
+
+
+def test_rejected_event_is_kept_but_not_exported(tmp_path: Path):
+    rows, _, _ = asyncio.run(_run(tmp_path, alarm=False, keep_rejected=True))
     assert rows[0]["confirmed"] is False
     assert rows[0]["exported"] == {}
     assert not (tmp_path / "export").exists()

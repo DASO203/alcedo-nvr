@@ -25,6 +25,7 @@ EDITABLE: dict[str, tuple[str, Any]] = {
     "pre_seconds": ("int", (0, 60)),
     "post_seconds": ("int", (2, 120)),
     "storage_path": ("path", None),
+    "keep_rejected": ("bool", None),
     "export_only_confirmed": ("bool", None),
     "export_local": ("bool", None),
     "export_local_path": ("path", None),

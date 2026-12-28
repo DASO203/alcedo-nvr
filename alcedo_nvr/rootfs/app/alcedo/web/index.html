@@ -940,6 +940,7 @@ async function storageSettings() {
       ${field("storage_path", "Recording folder", 'autocomplete="off"', "Inside /media or /share (a NAS share added in Home Assistant appears there).")}</div>
     <div class="group"><div class="label">Export of alarms</div>
       <div class="glass list">
+        ${toggle("keep_rejected", "Keep alarms the AI rejected", "Off: alarms the local AI says are no alarm (rain, animals, shadows …) are deleted at once – they take no space and are not in the list or the timeline.")}
         ${toggle("export_only_confirmed", "Only confirmed alarms", "With the local AI: only alarms it confirmed are exported.")}
         ${toggle("export_local", "Copy to a folder", "e.g. a NAS share – also the hand-over folder for pCloud Sync.")}
       </div>

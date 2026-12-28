@@ -200,6 +200,7 @@ class AppConfig:
     llm: LlmConfig
     export: ExportConfig
     log_level: str
+    keep_rejected: bool = False  # keep alarms the AI said are no alarm
 
 
 CAPTURE_MODES = ("video", "images", "both")
@@ -351,6 +352,7 @@ def parse_options(
         cameras=tuple(cameras),
         storage_path=data.get("storage_path", "/media/alcedo"),
         retention_days=int(data.get("retention_days", 7)),
+        keep_rejected=bool(data.get("keep_rejected", False)),
         max_storage_percent=int(data.get("max_storage_percent", 85)),
         pre_seconds=int(data.get("pre_seconds", 5)),
         post_seconds=int(data.get("post_seconds", 10)),

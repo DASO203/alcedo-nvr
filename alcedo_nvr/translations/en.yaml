@@ -15,6 +15,9 @@ configuration:
   retention_days:
     name: Retention (days)
     description: Continuous recordings older than this are deleted. Alarms older than this are only kept at the export target (exported then if still missing) and played from there - without an export target they are deleted.
+  keep_rejected:
+    name: Keep alarms the AI rejected
+    description: Off - alarms the local AI says are no alarm (rain, animals, shadows ...) are deleted at once and do not appear in the list or the timeline.
   max_storage_percent:
     name: Max. disk usage (%)
     description: Above this the oldest recordings, then the oldest events are deleted.

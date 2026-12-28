@@ -486,6 +486,9 @@ def test_disk_pressure_never_deletes_events_for_other_data(tmp_path, monkeypatch
     deleted = []
 
     class Store:
+        async def rejected(self):
+            return []
+
         async def older_than(self, ts):
             return []
 
@@ -865,3 +868,48 @@ def test_home_assistant_sensors_linked_to_a_camera():
     assert not cam.uses_motion and cam.uses_camera_events  # alarms only from the sensors
     assert cam.public_dict()["sensors"] == list(cam.sensors)
     assert parse_options({"cameras": cams}, [], {}).cameras[0].uses_motion  # default: on
+
+
+def test_alarms_the_ai_rejected_are_deleted(tmp_path):
+    """Rain, animals ...: the AI said no alarm - no files, no entry, no timeline."""
+    import asyncio
+
+    from alcedo.config import parse_options
+    from alcedo.events import Event, EventManager, EventStore
+    from alcedo.storage import Retention
+
+    async def run():
+        store = EventStore(tmp_path / "events.db")
+        pic, thumb = tmp_path / "a.jpg", tmp_path / "a.jpg.thumb.jpg"
+        pic.write_bytes(b"x")
+        thumb.write_bytes(b"x")
+        cfg = parse_options({"cameras": [], "storage_path": str(tmp_path)})
+        assert cfg.keep_rejected is False
+        published = []
+        mgr = EventManager(cfg, store, None, None, None, published.append)
+        ev = Event("cam-1", "cam", "motion", 1.0, 2.0, snapshot=str(pic), confirmed=False)
+        await store.save(ev)
+        await mgr._discard(ev, None)
+        assert not pic.exists() and not thumb.exists()
+        assert await store.get("cam-1") is None
+        assert published[0]["type"] == "event_end" and published[0]["event"]["removed"]
+
+        # left by an older version: removed by the storage check; others stay
+        old = tmp_path / "b.mp4"
+        old.write_bytes(b"x")
+        for eid, confirmed, state in (
+            ("no", False, "done"),
+            ("yes", True, "done"),
+            ("unknown", None, "done"),
+            ("running", False, "active"),
+        ):
+            data = Event(eid, "cam", "motion", 1.0, 2.0, confirmed=confirmed, state=state)
+            data.clip = str(old) if eid == "no" else None
+            await store.save(data)
+        assert [e["id"] for e in await store.rejected()] == ["no"]
+        await Retention(cfg, store)._remove_local((await store.rejected())[0])
+        assert not old.exists() and await store.rejected() == []
+        assert await store.get("yes") is not None
+        store.close()
+
+    asyncio.run(run())

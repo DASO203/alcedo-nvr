@@ -15,6 +15,9 @@ configuration:
   retention_days:
     name: Aufbewahrung (Tage)
     description: Ältere Daueraufnahmen werden gelöscht. Ältere Alarme bleiben nur noch am Exportziel (fehlende werden dann exportiert) und werden von dort abgespielt - ohne Exportziel werden sie gelöscht.
+  keep_rejected:
+    name: Von der KI verworfene Alarme behalten
+    description: Aus - Alarme, die die lokale KI als "kein Alarm" einstuft (Regen, Tiere, Schatten ...), werden sofort gelöscht und erscheinen weder in der Liste noch in der Timeline.
   max_storage_percent:
     name: Max. Plattenbelegung (%)
     description: Darüber werden zuerst die ältesten Aufnahmen, dann die ältesten Ereignisse gelöscht.

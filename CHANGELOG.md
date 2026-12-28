@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.25 - 2026-12-28
+
+- **Only real alarms are kept.** Alarms the local AI says are no alarm (rain, animals, shadows, headlights ...) are deleted as soon as its verdict is in: no clip is built, the pictures go, and they no longer appear in the event list or the timeline. On a rainy night that saved a lot of disk space. Alarms the AI could not review (paused, timed out, unreachable) still count as alarms and stay. Rejected alarms kept by older versions are deleted at the next storage check (within 5 minutes); copies already at an export target stay there.
+- New option **Keep alarms the AI rejected** (*Settings → Export of alarms*, `keep_rejected`, off by default) for the old behaviour.
+
 ## 0.9.24 - 2026-12-20
 
 - **pCloud in the web UI** (*Settings → pCloud*, needs the Alcedo NVR integration 0.9.7): whether uploads are on and work, **what** goes to pCloud (confirmed or all alarms), **where** (the full pCloud folder), what happens to the copy on this disk, the number of uploads, the last upload and the last error, and how many alarms are in pCloud or wait for their upload.

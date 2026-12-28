@@ -15,6 +15,7 @@ import sqlite3
 import time
 from typing import Any
 
+from .archive import THUMB_SUFFIX
 from .config import AppConfig, CameraConfig
 from .export import Exporter
 from .llm import LlmReviewer
@@ -260,6 +261,19 @@ class EventStore:
             rows = self._db.execute(
                 f"SELECT data FROM events WHERE {_NOT_PRUNED} ORDER BY start ASC LIMIT ?",  # noqa: S608
                 (n,),
+            )
+            return [json.loads(r[0]) for r in rows]
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
+    async def rejected(self) -> list[dict[str, Any]]:
+        """Finished alarms the AI said are no alarm (kept by versions before 0.9.25)."""
+
+        def _q() -> list[dict[str, Any]]:
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE json_extract(data, '$.confirmed') = 0 "
+                "AND json_extract(data, '$.state') = 'done'"
             )
             return [json.loads(r[0]) for r in rows]
 
@@ -522,6 +536,9 @@ class EventManager:
             await on_demand.stop()  # all segments are complete now
         while event.confirmed is None:  # review still running
             await asyncio.sleep(1)
+        if event.confirmed is False and not self._cfg.keep_rejected:
+            await self._discard(event, series)
+            return
         if cam.record != "off":
             segments = await asyncio.to_thread(list_segments, self.segments_dir(cam.id))
             clip_from = event.start - self._cfg.pre_seconds
@@ -563,6 +580,24 @@ class EventManager:
         await self._store.save(event)
         _LOGGER.info("Event %s finished (clip: %s)", event.id, bool(event.clip))
         self._publish({"type": "event_end", "event": event.as_dict()})
+
+    async def _discard(self, event: Event, series: asyncio.Task | None) -> None:
+        """The AI said "no alarm" (rain, animals, shadows ...): delete the alarm.
+
+        No clip is built; its pictures and its entry go, so false alarms take no
+        space and do not appear in the list or the timeline.
+        """
+        if series is not None:
+            await asyncio.wait({series}, timeout=30)
+        for path in (event.snapshot, *event.images):
+            if path:
+                await asyncio.to_thread(Path(path).unlink, True)
+                await asyncio.to_thread(Path(f"{path}{THUMB_SUFFIX}").unlink, True)
+        await self._store.delete(event.id)
+        event.snapshot, event.images, event.state = None, [], "done"
+        _LOGGER.info("Event %s deleted: the AI found no alarm", event.id)
+        # "event_end" so Home Assistant ends the active alarm; no files to hand on
+        self._publish({"type": "event_end", "event": {**event.as_dict(), "removed": True}})
 
     async def stop(self) -> None:
         for rec in self._on_demand.values():
