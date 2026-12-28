@@ -797,9 +797,10 @@ def test_ai_models_in_sync_with_the_companion():
             mine["size"],
             mine["ram"],
         ), key
+        assert spec.get("deprecated", False) == mine.get("deprecated", False), key
     assert run.LEGACY == builtin_ai.LEGACY
     for cores in (1, 2, 4, 6, 8, 16):
-        for ram in (None, 2, 4, 6, 8, 12, 32):
+        for ram in (None, 2, 4, 6, 8, 12, 14, 16, 32):
             assert run.recommend(cores, ram) == builtin_ai.recommend(cores, ram)
     # the app options offer exactly these models (+ auto, + the old "standard")
     config = (Path(__file__).parents[1] / "alcedo_ai" / "config.yaml").read_text("utf-8")
@@ -813,7 +814,9 @@ def test_ai_recommendation_and_catalog():
     assert recommend(2, 16) == "qwen35_08b"  # 2 cores: the smallest, whatever the RAM
     assert recommend(4, 4) == "qwen35_08b"  # little memory
     assert recommend(4, 8) == "qwen35_2b"
-    assert recommend(8, 16) == "qwen35_4b"
+    assert recommend(8, 12) == "qwen35_4b"
+    assert recommend(8, 16) == "qwen35_9b"  # 16 GB: the best model
+    assert recommend(4, 32) == "qwen35_2b"  # memory alone is not enough: too slow
     assert resolve("standard", 2, 8) == "qwen25vl_3b"  # option of Alcedo AI 0.3
     assert resolve("auto", 2, 8) == "qwen35_08b"
     cat = catalog("moondream2", None, 2, 4.0)
@@ -821,6 +824,8 @@ def test_ai_recommendation_and_catalog():
     fits = {m["key"]: m["fits"] for m in cat["models"]}
     assert fits["qwen35_08b"] and not fits["moondream2"]  # 5 GB model, 4 GB RAM
     assert not cat["managed"]
+    outdated = {m["key"] for m in cat["models"] if m.get("deprecated")}
+    assert outdated == {"moondream2", "qwen25vl_3b"}
 
 
 def test_companion_keeps_models_and_uninstalls(tmp_path, monkeypatch):

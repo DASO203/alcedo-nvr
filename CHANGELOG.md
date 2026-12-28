@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.26 - 2026-12-28
+
+- **AI guide: Qwen3.5 9B** (needs Alcedo AI 0.5.0) - the most reliable built-in model, recommended for computers with 8 cores and 16 GB RAM (6.6 GB download, about 8 GB RAM in use, about twice as slow as Qwen3.5 4B).
+- Moondream 2 and Qwen2.5-VL 3B are marked **Outdated** in the model choice; they stay available for installations that use them.
+
 ## 0.9.25 - 2026-12-28
 
 - **Only real alarms are kept.** Alarms the local AI says are no alarm (rain, animals, shadows, headlights ...) are deleted as soon as its verdict is in: no clip is built, the pictures go, and they no longer appear in the event list or the timeline. On a rainy night that saved a lot of disk space. Alarms the AI could not review (paused, timed out, unreachable) still count as alarms and stay. Rejected alarms kept by older versions are deleted at the next storage check (within 5 minutes); copies already at an export target stay there.

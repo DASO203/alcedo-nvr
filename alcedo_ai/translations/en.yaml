@@ -4,8 +4,9 @@ configuration:
     description: >-
       auto = the model recommended for this computer (Alcedo NVR's AI guide shows it and lets
       you switch and uninstall models). qwen35_08b = Qwen3.5 0.8B (1 GB, fastest, for 2 cores /
-      little RAM), moondream2 = Moondream 2 (3.8 GB), qwen35_2b = Qwen3.5 2B (2 GB, balanced),
-      qwen25vl_3b = Qwen2.5-VL 3B (2.8 GB), qwen35_4b = Qwen3.5 4B (3.4 GB, best, 8+ cores).
+      little RAM), qwen35_2b = Qwen3.5 2B (2 GB, balanced), qwen35_4b = Qwen3.5 4B (3.4 GB,
+      8+ cores, 12 GB RAM), qwen35_9b = Qwen3.5 9B (6.6 GB, best, 8+ cores, 16 GB RAM).
+      Outdated: moondream2 = Moondream 2 (3.8 GB), qwen25vl_3b = Qwen2.5-VL 3B (2.8 GB);
       standard = Qwen2.5-VL 3B (setting of older versions).
   threads:
     name: CPU threads

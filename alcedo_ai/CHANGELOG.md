@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 - 2026-12-28
+
+- **New model Qwen3.5 9B** (6.6 GB download, about 8 GB RAM): the most reliable judgement. It is about twice as slow as Qwen3.5 4B on a CPU. `auto` recommends it from 8 cores and 14 GB RAM - computers that used Qwen3.5 4B with `auto` download it at the next start; pick `qwen35_4b` to stay with the faster model.
+- **Moondream 2 and Qwen2.5-VL 3B are marked outdated**: Qwen3.5 2B and 4B are faster and more reliable at the same size. They stay available for installations that use them.
+
 ## 0.4.0 - 2026-12-16
 
 - **A choice of models**: Qwen3.5 0.8B, Moondream 2, Qwen3.5 2B, Qwen2.5-VL 3B and Qwen3.5 4B. The new default `auto` takes the model **recommended for this computer** (cores and memory): Qwen3.5 0.8B up to 2 cores or under 6 GB RAM, Qwen3.5 4B from 8 cores and 12 GB, Qwen3.5 2B otherwise. Alcedo NVR's AI guide shows the choice and the recommendation.

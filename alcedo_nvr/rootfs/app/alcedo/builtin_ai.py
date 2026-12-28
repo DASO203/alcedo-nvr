@@ -37,15 +37,6 @@ MODELS: dict[str, dict[str, Any]] = {
         "about": "Smallest and quickest - for 2 cores or little memory. Simple scenes well, "
         "details less reliably.",
     },
-    "moondream2": {
-        "label": "Moondream 2 (2B)",
-        "size": 3_750_000_000,
-        "ram": 5,
-        "speed": "slow",
-        "about": "Describes scenes well, but follows the verdict format less reliably (in "
-        "tests it described a person without listing it). Only available unquantised - "
-        "bigger and slower on a CPU than its 2B suggest.",
-    },
     "qwen35_2b": {
         "label": "Qwen3.5 2B",
         "size": 1_950_000_000,
@@ -53,19 +44,41 @@ MODELS: dict[str, dict[str, Any]] = {
         "speed": "fast",
         "about": "Balanced - recognises people, vehicles and animals reliably at a moderate speed.",
     },
-    "qwen25vl_3b": {
-        "label": "Qwen2.5-VL 3B",
-        "size": 2_770_000_000,
-        "ram": 4,
-        "speed": "medium",
-        "about": "The model of earlier versions - good scene recognition.",
-    },
     "qwen35_4b": {
         "label": "Qwen3.5 4B",
         "size": 3_400_000_000,
         "ram": 5,
         "speed": "medium",
-        "about": "Most reliable judgement - for computers with 8 cores or more.",
+        "about": "Reliable judgement - for computers with 8 cores and 12 GB RAM.",
+    },
+    "qwen35_9b": {
+        "label": "Qwen3.5 9B",
+        "size": 6_600_000_000,
+        "ram": 8,
+        "speed": "slow",
+        "about": "Most reliable judgement - for computers with 8 cores and 16 GB RAM. "
+        "About twice as slow as the 4B model.",
+    },
+    # outdated - kept for installations that use them
+    "moondream2": {
+        "deprecated": True,
+        "label": "Moondream 2 (2B)",
+        "size": 3_750_000_000,
+        "ram": 5,
+        "speed": "slow",
+        "about": "Qwen3.5 2B is faster and more reliable. Describes scenes "
+        "well, but follows the verdict format less reliably (in "
+        "tests it described a person without listing it). Only available unquantised - "
+        "bigger and slower on a CPU than its 2B suggest.",
+    },
+    "qwen25vl_3b": {
+        "deprecated": True,
+        "label": "Qwen2.5-VL 3B",
+        "size": 2_770_000_000,
+        "ram": 4,
+        "speed": "medium",
+        "about": "The model of earlier versions; Qwen3.5 4B is more reliable at "
+        "about the same size.",
     },
 }
 LEGACY = {"standard": "qwen25vl_3b"}  # option values of Alcedo AI 0.3
@@ -108,6 +121,8 @@ def recommend(cores: int, ram_gb: float | None) -> str:
     ram = ram_gb if ram_gb is not None else 8.0
     if cores <= 2 or ram < 6:
         return "qwen35_08b"
+    if cores >= 8 and ram >= 14:
+        return "qwen35_9b"
     if cores >= 8 and ram >= 12:
         return "qwen35_4b"
     return "qwen35_2b"

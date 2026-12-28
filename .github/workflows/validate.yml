@@ -139,7 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         # every model Alcedo AI offers ("standard" = the setting of Alcedo AI 0.3)
-        model: [qwen35_08b, moondream2, qwen35_2b, standard, qwen35_4b]
+        model: [qwen35_08b, qwen35_2b, qwen35_4b, qwen35_9b, moondream2, standard]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

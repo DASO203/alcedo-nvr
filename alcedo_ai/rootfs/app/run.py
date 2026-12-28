@@ -51,7 +51,33 @@ MODELS = {
         "ram": 2,
         "args": ["--reasoning-budget", "0"],  # answer at once, no "thinking" first
     },
+    "qwen35_2b": {
+        "label": "Qwen3.5 2B",
+        "repo": "unsloth/Qwen3.5-2B-GGUF",
+        "files": ["Qwen3.5-2B-Q4_K_M.gguf", "mmproj-F16.gguf"],
+        "size": 1_950_000_000,
+        "ram": 3,
+        "args": ["--reasoning-budget", "0"],
+    },
+    "qwen35_4b": {
+        "label": "Qwen3.5 4B",
+        "repo": "ggml-org/Qwen3.5-4B-GGUF",
+        "files": ["Qwen3.5-4B-Q4_K_M.gguf", "mmproj-Qwen3.5-4B-Q8_0.gguf"],
+        "size": 3_400_000_000,
+        "ram": 5,
+        "args": ["--reasoning-budget", "0"],
+    },
+    "qwen35_9b": {
+        "label": "Qwen3.5 9B",
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "files": ["Qwen3.5-9B-Q4_K_M.gguf", "mmproj-F16.gguf"],
+        "size": 6_600_000_000,
+        "ram": 8,
+        "args": ["--reasoning-budget", "0"],
+    },
+    # outdated - kept for installations that use them
     "moondream2": {
+        "deprecated": True,
         "label": "Moondream 2 (2B)",
         "repo": "ggml-org/moondream2-20250414-GGUF",
         # only unquantised (f16) from its makers - bigger and slower than its size says
@@ -66,28 +92,13 @@ MODELS = {
         # Vicuna template, which keeps the picture marker in the prompt
         "args": ["--no-jinja", "--chat-template", "vicuna"],
     },
-    "qwen35_2b": {
-        "label": "Qwen3.5 2B",
-        "repo": "unsloth/Qwen3.5-2B-GGUF",
-        "files": ["Qwen3.5-2B-Q4_K_M.gguf", "mmproj-F16.gguf"],
-        "size": 1_950_000_000,
-        "ram": 3,
-        "args": ["--reasoning-budget", "0"],
-    },
     "qwen25vl_3b": {
+        "deprecated": True,
         "label": "Qwen2.5-VL 3B",
         "repo": "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF",
         "files": ["Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf"],
         "size": 2_770_000_000,
         "ram": 4,
-    },
-    "qwen35_4b": {
-        "label": "Qwen3.5 4B",
-        "repo": "ggml-org/Qwen3.5-4B-GGUF",
-        "files": ["Qwen3.5-4B-Q4_K_M.gguf", "mmproj-Qwen3.5-4B-Q8_0.gguf"],
-        "size": 3_400_000_000,
-        "ram": 5,
-        "args": ["--reasoning-budget", "0"],
     },
 }
 LEGACY = {"standard": "qwen25vl_3b"}  # option values of Alcedo AI 0.3
@@ -108,12 +119,14 @@ def recommend(cores: int, ram_gb: float | None) -> str:
     """The model that suits this computer best (same rule as Alcedo NVR's guide).
 
     Up to 2 cores or under 6 GB RAM: the smallest - a bigger model takes many
-    minutes per alarm there. From 8 cores and 12 GB: the best one. Otherwise
-    the balanced 2B model.
+    minutes per alarm there. From 8 cores and 14 GB: the 9B model, from 8 cores
+    and 12 GB the 4B one. Otherwise the balanced 2B model.
     """
     ram = ram_gb if ram_gb is not None else 8.0
     if cores <= 2 or ram < 6:
         return "qwen35_08b"
+    if cores >= 8 and ram >= 14:
+        return "qwen35_9b"
     if cores >= 8 and ram >= 12:
         return "qwen35_4b"
     return "qwen35_2b"

@@ -1683,7 +1683,7 @@ async function aiGuide() {
           <div class="grow"><b>${esc(m.label)}</b>
             <span class="muted small">${esc(m.about)}</span>
             <span class="faint small">${gb(m.size)} download · about ${m.ram} GB RAM · ${SPEED[m.speed] || m.speed}</span>
-            <div class="tags">${m.recommended ? `<span class="tag rec">Recommended for this computer</span>` : ""}${m.active ? `<span class="tag rec">In use</span>` : ""}${m.installed ? `<span class="tag">Installed${m.disk ? ` · ${gb(m.disk)}` : ""}</span>` : ""}${m.fits ? "" : `<span class="tag warn">Too little memory</span>`}</div></div>
+            <div class="tags">${m.deprecated ? `<span class="tag warn">Outdated</span>` : ""}${m.recommended ? `<span class="tag rec">Recommended for this computer</span>` : ""}${m.active ? `<span class="tag rec">In use</span>` : ""}${m.installed ? `<span class="tag">Installed${m.disk ? ` · ${gb(m.disk)}` : ""}</span>` : ""}${m.fits ? "" : `<span class="tag warn">Too little memory</span>`}</div></div>
           ${m.installed && !m.active && c.managed ? `<button class="btn danger" data-uninstall="${m.key}">Uninstall</button>` : ""}
           ${a.size === m.key ? `<span style="color:var(--teal);font-weight:800">✓</span>` : ""}</div>`).join("")}</div>
       ${c.managed ? "" : `<div class="faint small">Installed models and uninstalling show up once Alcedo AI 0.4 or newer runs.</div>`}`;
