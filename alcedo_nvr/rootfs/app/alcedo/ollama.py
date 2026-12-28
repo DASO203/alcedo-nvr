@@ -22,31 +22,39 @@ TIMEOUT = aiohttp.ClientTimeout(total=4)
 # Ollama on the Home Assistant host (or an app that publishes port 11434)
 HOST_GATEWAY = "http://172.30.32.1:11434"
 _VISION_NAMES = re.compile(
-    r"(?i)(vl\b|vl:|-vl|vision|llava|bakllava|moondream|gemma3|minicpm-v|llama4|mistral-small3)"
+    r"(?i)(vl\b|vl:|-vl|vision|llava|bakllava|moondream|gemma3|gemma4|qwen3\.5|minicpm-v|llama4|"
+    r"mistral-small3)"
 )
 
 # Recommended vision models (Ollama library names). Size = download size.
 RECOMMENDED = (
     {
-        "name": "qwen2.5vl:3b",
-        "size_gb": 3.2,
-        "ram_gb": 6,
-        "speed": "schnell",
-        "note": "Empfohlen für die meisten Systeme (z. B. Mini-PC, 8 GB RAM)",
-    },
-    {
-        "name": "qwen2.5vl:7b",
-        "size_gb": 6.0,
-        "ram_gb": 12,
-        "speed": "mittel",
-        "note": "Genauer, braucht 16 GB RAM oder eine Grafikkarte",
-    },
-    {
-        "name": "gemma3:4b",
+        "name": "qwen3.5:4b",
         "size_gb": 3.3,
         "ram_gb": 6,
-        "speed": "schnell",
-        "note": "Alternative von Google, beschreibt Szenen gut",
+        "speed": "fast",
+        "note": "Recommended for most systems (e.g. a mini PC with 8 GB RAM)",
+    },
+    {
+        "name": "qwen3.5:9b",
+        "size_gb": 6.6,
+        "ram_gb": 10,
+        "speed": "medium",
+        "note": "Most reliable - needs 16 GB RAM or a graphics card",
+    },
+    {
+        "name": "qwen3.5:2b",
+        "size_gb": 2.7,
+        "ram_gb": 4,
+        "speed": "fastest",
+        "note": "For small computers (4 cores, little RAM)",
+    },
+    {
+        "name": "gemma4:e4b",
+        "size_gb": 6.6,
+        "ram_gb": 10,
+        "speed": "medium",
+        "note": "Alternative from Google, describes scenes well",
     },
 )
 

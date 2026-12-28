@@ -110,12 +110,12 @@ Alle Felder und Optionen stehen in der [DOCS.md](alcedo_nvr/DOCS.md). Die ersche
 ## Lokale KI
 
 1. Einen Ollama-Server bereitstellen, z. B. als App aus einem Community-Repository oder Ollama auf einem anderen Rechner im Netz.
-2. Ein **kleines Vision-Modell** laden, z. B. `qwen2.5vl:3b`, `gemma3:4b` oder `moondream`.
+2. Ein **kleines Vision-Modell** laden, z. B. `qwen3.5:4b` (mit 16 GB RAM: `qwen3.5:9b`) oder `gemma4:e4b`.
 3. In Alcedo:
    ```yaml
    llm_enabled: true
    llm_url: http://172.30.32.1:11434
-   llm_model: qwen2.5vl:3b
+   llm_model: qwen3.5:4b
    llm_prompt: "Alarm nur bei Personen oder fremden Fahrzeugen. Katzen, Vögel, Schatten, Regen und Scheinwerfer ignorieren."
    ```
 

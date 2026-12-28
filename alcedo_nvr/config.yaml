@@ -1,5 +1,5 @@
 name: Alcedo NVR
-version: "0.9.26"
+version: "0.9.27"
 slug: alcedo_nvr
 description: Lean local NVR for Reolink, Instar & RTSP cameras with local AI (vision LLM) alarm review
 url: https://github.com/DASO203/alcedo-nvr
@@ -36,7 +36,7 @@ options:
   llm_enabled: false
   llm_provider: ollama
   llm_url: http://172.30.32.1:11434
-  llm_model: qwen2.5vl:3b
+  llm_model: qwen3.5:4b
   llm_language: en
   llm_prompt: "Alarm only for people or unknown vehicles on the property. Ignore animals, shadows, rain, insects, headlights and trees moving in the wind."
   llm_frames: 2

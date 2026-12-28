@@ -319,14 +319,13 @@ class LlmReviewer:
                     "model": self._cfg.model,
                     "stream": False,
                     "format": VERDICT_SCHEMA,
+                    # answer at once: thinking models (Qwen3.5, Gemma 4) would spend
+                    # time and the token budget on "thinking" first
+                    "think": False,
                     "options": {"temperature": 0, "num_predict": 300},
                     "messages": [{"role": "user", "content": prompt, "images": b64}],
                 }
-                async with self._session.post(
-                    f"{self._cfg.url}/api/chat", json=payload, timeout=timeout
-                ) as resp:
-                    resp.raise_for_status()
-                    text = (await resp.json())["message"]["content"]
+                text = await self._ollama(payload, timeout)
             else:
                 content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
                 content += [
@@ -358,6 +357,16 @@ class LlmReviewer:
             return self._failed("TimeoutError", f"no answer within {self.timeout} s", seconds)
         except Exception as err:
             return self._failed(type(err).__name__, str(err), time.monotonic() - started)
+
+    async def _ollama(self, payload: dict[str, Any], timeout: aiohttp.ClientTimeout) -> str:
+        url = f"{self._cfg.url}/api/chat"
+        async with self._session.post(url, json=payload, timeout=timeout) as resp:
+            if resp.status == 400 and "think" in payload:
+                # older Ollama, or a model that cannot think: ask without the switch
+                retry = {k: v for k, v in payload.items() if k != "think"}
+                return await self._ollama(retry, timeout)
+            resp.raise_for_status()
+            return (await resp.json())["message"]["content"]
 
     async def _openai(self, payload: dict[str, Any], timeout: aiohttp.ClientTimeout) -> str:
         url = f"{self._cfg.url}/v1/chat/completions"

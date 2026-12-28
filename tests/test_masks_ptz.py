@@ -208,6 +208,7 @@ def test_ai_helpers():
         and is_vision_name("llava:7b")
         and is_vision_name("gemma3:4b")
     )
+    assert is_vision_name("qwen3.5:9b") and is_vision_name("gemma4:e4b")
     assert not is_vision_name("llama3.1:8b")
     assert all(is_vision_name(m["name"]) for m in RECOMMENDED)
 

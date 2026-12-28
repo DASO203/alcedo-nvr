@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.27 - 2026-12-28
+
+- **Current Ollama models in the AI guide**: the recommended downloads are now `qwen3.5:4b` (most systems), `qwen3.5:9b` (most reliable, 16 GB RAM or a graphics card), `qwen3.5:2b` (small computers) and `gemma4:e4b` (alternative from Google) instead of Qwen2.5-VL and Gemma 3. The default model of new installations is `qwen3.5:4b`. Models already in use stay as they are.
+- **Ollama: thinking models answer at once** - Qwen3.5 and Gemma 4 no longer "think" before their verdict (faster, and the answer no longer runs out of room). An older Ollama that does not know the switch gets the request without it.
+- The recommended downloads in the guide were described in German; they are in English now like the rest of the web UI.
+
 ## 0.9.26 - 2026-12-28
 
 - **AI guide: Qwen3.5 9B** (needs Alcedo AI 0.5.0) - the most reliable built-in model, recommended for computers with 8 cores and 16 GB RAM (6.6 GB download, about 8 GB RAM in use, about twice as slow as Qwen3.5 4B).

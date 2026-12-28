@@ -918,3 +918,49 @@ def test_alarms_the_ai_rejected_are_deleted(tmp_path):
         store.close()
 
     asyncio.run(run())
+
+
+def test_ollama_asks_thinking_models_to_answer_at_once():
+    """Qwen3.5 / Gemma 4 get think=false; an Ollama that refuses it gets the plain request."""
+    import asyncio
+    import json
+
+    import aiohttp
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    from alcedo.config import LlmConfig
+    from alcedo.llm import LlmReviewer
+
+    seen = []
+    answer = {"alarm": False, "confidence": 0.9, "objects": [], "description": "Rain"}
+
+    async def chat(request):
+        body = await request.json()
+        seen.append(body.get("think", "missing"))
+        if "think" in body and old_ollama:
+            return web.json_response({"error": "think is not supported"}, status=400)
+        return web.json_response({"message": {"content": json.dumps(answer)}})
+
+    old_ollama = False
+
+    async def run(old):
+        nonlocal old_ollama
+        old_ollama = old
+        app = web.Application()
+        app.router.add_post("/api/chat", chat)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            async with aiohttp.ClientSession() as session:
+                cfg = LlmConfig(True, "ollama", str(server.make_url("")).rstrip("/"),
+                                "qwen3.5:4b", "en", "", 1, 0.6, 30)  # fmt: skip
+                return await LlmReviewer(session, cfg).review("Tor", "motion", [b"a"])
+        finally:
+            await server.close()
+
+    verdict = asyncio.run(run(old=False))
+    assert seen == [False] and verdict.error is None and not verdict.alarm
+    seen.clear()
+    verdict = asyncio.run(run(old=True))
+    assert seen == [False, "missing"] and verdict.error is None

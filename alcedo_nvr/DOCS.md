@@ -118,13 +118,13 @@ actions:
 
 **Easiest way:** open the web UI → *Settings → Local AI review* and choose **Alcedo AI (built-in)** – Alcedo installs a small local AI by itself (the *Alcedo AI* app from this repository), no Ollama needed. Or use your own Ollama: the guide finds your Ollama server, shows which models understand pictures, downloads a recommended one (with progress bar), tests it with a current camera picture and saves everything. These settings are stored in `/data/settings.json` and take precedence over the options below.
 
-Manual setup: install an Ollama server (e.g. an Ollama app from a community app repository, or Ollama on another machine in your LAN) and pull a **small vision model**, e.g. `qwen2.5vl:3b`, `gemma3:4b` or `moondream`. Then:
+Manual setup: install an Ollama server (e.g. an Ollama app from a community app repository, or Ollama on another machine in your LAN) and pull a **small vision model**, e.g. `qwen3.5:4b` (16 GB RAM: `qwen3.5:9b`) or `gemma4:e4b`. Then:
 
 ```yaml
 llm_enabled: true
 llm_provider: ollama
 llm_url: http://172.30.32.1:11434   # host of the Ollama app as seen from Alcedo
-llm_model: qwen2.5vl:3b
+llm_model: qwen3.5:4b
 llm_language: de
 llm_prompt: "Alarm only for people or unknown vehicles. Ignore cats, birds, shadows, rain and headlights."
 ```

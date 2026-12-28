@@ -41,7 +41,7 @@ configuration:
     description: e.g. http://172.30.32.1:11434 for an Ollama app on the same host.
   llm_model:
     name: Vision model
-    description: A small model with image input, e.g. qwen2.5vl:3b, gemma3:4b or moondream.
+    description: A small model with image input, e.g. qwen3.5:4b, qwen3.5:9b or gemma4:e4b.
   llm_language:
     name: Answer language
   llm_prompt:
