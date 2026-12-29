@@ -19,6 +19,7 @@ from .app_options import EDITABLE, public as public_options, validate_changes
 from .archive import THUMB_SUFFIX, Archive, answer as archive_answer, watched_storage
 from .builtin_ai import SupervisorError
 from .config import LlmConfig, parse_options, redact
+from .events import in_latest
 from .export import Exporter
 from .llm import LlmReviewer
 from .media import check_quality, check_stream, scale_jpeg
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 INGRESS_PROXY = "172.30.32.2"  # Supervisor ingress proxy
 WEB_DIR = Path(__file__).parent / "web"
+LATEST_COUNT = 12  # events on the live page ...
+LATEST_SEARCH = 500  # ... chosen from this many
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
 
@@ -93,6 +96,9 @@ class Api:
         ui.router.add_post("/ui/ai/test", self.ai_test)
         ui.router.add_post("/ui/ai/save", self.ai_save)
         ui.router.add_post("/ui/cameras/order", self.cameras_order)
+        ui.router.add_get("/ui/latest", self.latest_get)
+        ui.router.add_post("/ui/latest", self.latest_update)
+        ui.router.add_get("/ui/latest/events", self.latest_events)
         ui.router.add_get("/ui/ai/builtin", self.ai_builtin_status)
         ui.router.add_post("/ui/ai/builtin", self.ai_builtin_start)
         ui.router.add_delete("/ui/ai/builtin/models/{key}", self.ai_builtin_uninstall)
@@ -492,6 +498,26 @@ class Api:
         self.app.order = order
         self.publish({"type": "camera_order", "order": order})
         return web.json_response({"order": order})
+
+    async def latest_get(self, request: web.Request) -> web.Response:
+        """What "Latest events" on the live page shows."""
+        return web.json_response(await asyncio.to_thread(self.app.settings.latest))
+
+    async def latest_update(self, request: web.Request) -> web.Response:
+        """Body: any of alarms, reviewing, dismissed, as_captured (no restart needed)."""
+        body = await self._body(request)
+        try:
+            latest = await asyncio.to_thread(self.app.settings.update_latest, body)
+        except ValueError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        return web.json_response(latest)
+
+    async def latest_events(self, request: web.Request) -> web.Response:
+        """The events of the live page, chosen by these settings."""
+        rules = await asyncio.to_thread(self.app.settings.latest)
+        found = await self.app.store.recent(LATEST_SEARCH)
+        shown = [e for e in found if in_latest(e, self.app.cameras.get(e["camera"]), rules)]
+        return web.json_response(shown[:LATEST_COUNT])
 
     async def ai_builtin_status(self, request: web.Request) -> web.Response:
         """State of the built-in AI (companion app): installed, running, download progress."""

@@ -24,7 +24,7 @@ Lean local NVR for **Reolink**, **INSTAR**, **Ring (via RTSP)** and any **RTSP**
 4. **Export** of confirmed alarms (or all): local folder and/or SFTP / FTPS / FTP.
 5. **Home Assistant integration** ([alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration)): cameras, alarm sensors with the AI description, media browser, and automatic upload to pCloud via [pCloud Sync](https://github.com/DASO203/pcloud-sync-unofficial).
 
-The web UI (sidebar → *Alcedo NVR*) shows cameras, events with AI verdicts and a **timeline of all cameras**: recording bars and alarm markers per camera for one day; a click plays the recording from that moment.
+The web UI (sidebar → *Alcedo NVR*) shows cameras, events with AI verdicts and a **timeline of all cameras**: recording bars and alarm markers per camera for one day; a click plays the recording from that moment. The gear next to *Latest events* on the live page chooses what is listed there (default: alarms only, with the video or pictures set per camera; Ring also with just a picture).
 
 ## Cameras from Home Assistant (no second setup)
 

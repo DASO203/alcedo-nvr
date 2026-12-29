@@ -7,6 +7,7 @@ Everything the guides in the web UI change is kept here and applied on top:
 * ``cameras.<id>`` - per camera extras that also work for cameras from the
   app options: PTZ on/off and privacy masks (optionally bound to a camera
   orientation)
+* ``latest`` - what "Latest events" on the live page shows
 """
 
 from __future__ import annotations
@@ -194,6 +195,26 @@ def validate_order(raw: Any) -> list[str]:
     return out
 
 
+# "Latest events" on the live page: which events, and alarms only with the video
+# (or pictures) their camera is set to
+LATEST_DEFAULT = {"alarms": True, "reviewing": False, "dismissed": False, "as_captured": True}
+
+
+def validate_latest(raw: Any) -> dict[str, bool]:
+    """Complete "Latest events" settings; missing ones get their default."""
+    if not isinstance(raw, dict):
+        raise ValueError("latest: object required")
+    out = dict(LATEST_DEFAULT)
+    for key in LATEST_DEFAULT:
+        if key in raw:
+            if not isinstance(raw[key], bool):
+                raise ValueError(f"{key}: must be true or false")
+            out[key] = raw[key]
+    if not (out["alarms"] or out["reviewing"] or out["dismissed"]):
+        raise ValueError("Choose at least one kind of event")
+    return out
+
+
 EMPTY: dict[str, Any] = {"llm": {}, "cameras": {}, "detected": {}}
 
 
@@ -222,6 +243,9 @@ class Settings:
         for name, raw in (data.get("detected") or {}).items():
             with contextlib.suppress(ValueError):
                 out["detected"][str(name)] = validate_detected(raw)
+        out["latest"] = dict(LATEST_DEFAULT)
+        with contextlib.suppress(ValueError):
+            out["latest"] = validate_latest(data.get("latest") or {})
         with contextlib.suppress(ValueError):
             out["llm"] = validate_llm(data.get("llm") or {})
         for cam_id, raw in (data.get("cameras") or {}).items():
@@ -264,6 +288,17 @@ class Settings:
         data["order"] = validate_order(order)
         self._save(data)
         return data["order"]
+
+    def latest(self) -> dict[str, bool]:
+        return self.load().get("latest") or dict(LATEST_DEFAULT)
+
+    def update_latest(self, changes: Any) -> dict[str, bool]:
+        if not isinstance(changes, dict):
+            raise ValueError("latest: object required")
+        data = self.load()
+        data["latest"] = validate_latest({**(data.get("latest") or {}), **changes})
+        self._save(data)
+        return data["latest"]
 
     def update_llm(self, changes: dict[str, Any]) -> dict[str, Any]:
         data = self.load()

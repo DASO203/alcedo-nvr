@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.28 - 2026-12-29
+
+- **Choose what "Latest events" shows** (gear next to *Latest events* on the live page, or *Settings → Live page*): alarms, alarms still being reviewed, and what the AI rejected. New default: **alarms only**.
+- **Latest events follow the camera's setting**: an alarm of a camera set to video appears there once its video is ready, not with just a picture before; alarms without a video are only listed under *Events*. Ring alarms are still shown with just a picture. Can be switched off in the same place.
+- **Fix: alarms cut off by a restart were never finished.** Every restart of the cameras (e.g. after saving settings) left running alarms without a video, not exported, and "No alarm" or "Reviewing" stayed in the list. They are now finished after the restart: the video is built from what was recorded, and alarms the AI rejected are deleted. Alarms left over by older versions are cleaned up at the first start; their recordings are gone, so they stay without a video.
+
 ## 0.9.27 - 2026-12-28
 
 - **Current Ollama models in the AI guide**: the recommended downloads are now `qwen3.5:4b` (most systems), `qwen3.5:9b` (most reliable, 16 GB RAM or a graphics card), `qwen3.5:2b` (small computers) and `gemma4:e4b` (alternative from Google) instead of Qwen2.5-VL and Gemma 3. The default model of new installations is `qwen3.5:4b`. Models already in use stay as they are.

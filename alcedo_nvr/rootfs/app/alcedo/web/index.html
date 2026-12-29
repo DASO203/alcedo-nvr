@@ -381,7 +381,8 @@
       </div></div>
     <div id="ha-banner"></div>
     <div class="grid" id="live-grid"></div>
-    <h2>Latest events <button class="btn s ghost" data-goto="events">All <svg class="i"><use href="#i-chev"/></svg></button></h2>
+    <h2>Latest events <span style="display:flex;align-items:center;gap:8px"><button class="btn s ghost" data-action="latest" title="Choose what is shown here" aria-label="Choose what is shown here"><svg class="i"><use href="#i-gear"/></svg></button>
+      <button class="btn s ghost" data-goto="events">All <svg class="i"><use href="#i-chev"/></svg></button></span></h2>
     <div class="strip" id="live-events"></div>
   </section>
 
@@ -413,6 +414,11 @@
     <div class="glass list">
       <div class="row tap" data-action="storage"><div class="ico orange"><svg class="i"><use href="#i-cam"/></svg></div>
         <div class="grow"><b>Storage &amp; export</b><span class="muted small" id="set-storage">Retention, export to a folder, NAS, FTP or SFTP</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
+    </div>
+    <h2>Live page</h2>
+    <div class="glass list">
+      <div class="row tap" data-action="latest"><div class="ico blue"><svg class="i"><use href="#i-bell"/></svg></div>
+        <div class="grow"><b>Latest events</b><span class="muted small">Which events the live page shows</span></div><svg class="i chev"><use href="#i-chev"/></svg></div>
     </div>
     <h2>Intelligence</h2>
     <div class="glass list">
@@ -512,6 +518,7 @@ document.addEventListener("click", ev => {
   if (act.dataset.action === "add-camera") cameraWizard();
   if (act.dataset.action === "ai") aiGuide();
   if (act.dataset.action === "storage") storageSettings();
+  if (act.dataset.action === "latest") latestSettings();
 });
 
 /* ================================================================== data */
@@ -554,8 +561,9 @@ function renderAiChip(llm) {
   chip.innerHTML = `<span class="dot ${dot}"></span>${text}`;
   chip.title = tip || "";
 }
-let EVENTS_LOADED = false;
-async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); EVENTS_LOADED = true; }
+let LATEST = null;  // events of the live page (chosen by the app, see latestSettings)
+async function loadLatest() { LATEST = await api("ui/latest/events"); }
+async function loadEvents(limit) { EVENTS = await api(`ui/events?limit=${limit}`); }
 const camName = id => (INFO?.cameras.find(c => c.id === id) || {}).name || id;
 const snapUrl = (cam, raw = false, width = 0) => `ui/cameras/${enc(cam.id)}/snapshot.jpg?t=${Date.now()}${raw ? "&raw=1" : ""}${width ? `&width=${width}` : ""}`;
 const TILE_WIDTH = 800;  // tiles load a smaller picture (much faster, also through ingress)
@@ -721,8 +729,8 @@ function renderLive() {
     }
   }
   renderBanner();
-  if (!EVENTS_LOADED) return;  // the grid comes first, the events follow
-  $("#live-events").innerHTML = EVENTS.slice(0, 12).map(evCard).join("") || `<div class="glass empty"><span class="muted">No events yet.</span></div>`;
+  if (!LATEST) return;  // the grid comes first, the events follow
+  $("#live-events").innerHTML = LATEST.map(evCard).join("") || `<div class="glass empty"><span class="muted">Nothing to show yet.</span></div>`;
   bindEvents($("#live-events"));
 }
 $("#wall-btn").onclick = () => liveWall();
@@ -838,7 +846,7 @@ function renderEvents() {
 }
 $$("#ev-filter button").forEach(b => { b.onclick = () => { FILTER = b.dataset.f; $$("#ev-filter button").forEach(x => x.classList.toggle("on", x === b)); renderEvents(); }; });
 async function openEvent(id) {
-  let e = EVENTS.find(x => x.id === id);
+  let e = (VIEW === "live" && LATEST || []).find(x => x.id === id) || EVENTS.find(x => x.id === id);
   if (!e) { await loadEvents(200); e = EVENTS.find(x => x.id === id); if (!e) return; }
   const s = stateOf(e), v = e.verdict, images = e.images || [];
   const sheet = openSheet(`<header><h3>${esc(camName(e.camera))} · ${when(e.start)}</h3><button class="x" data-close>${icon("x")}</button></header>
@@ -913,6 +921,37 @@ function renderSettings() {
     : INFO.llm.configured ? "Set up, but switched off" : "Not set up yet – start the guide";
 }
 $("#conn-show").onclick = async () => { const k = await api("ui/key"); $("#conn-key").textContent = k.api_key; $("#conn-host").textContent = k.host; $("#conn").hidden = false; $("#conn-show").hidden = true; };
+
+/* ================================================================== latest events (live page) */
+async function latestSettings() {
+  const sheet = openSheet(`<header><h3>Latest events</h3><button class="x" data-close>${icon("x")}</button></header>
+    <div class="content" id="la-body"><div class="muted small">Loading …</div></div>
+    <footer><span class="spacer"></span><button class="btn primary" id="la-save" disabled>Save</button></footer>`);
+  const body = $("#la-body", sheet), save = $("#la-save", sheet);
+  let o;
+  try { o = await api("ui/latest"); } catch (err) { body.innerHTML = `<div class="note bad">${esc(err.message)}</div>`; return; }
+  const toggle = (key, label, hint) => `<div class="row"><div class="grow"><b>${label}</b><span class="muted small">${hint}</span></div>
+      <label class="switch"><input type="checkbox" data-k="${key}" aria-label="${label}" ${o[key] ? "checked" : ""}><span></span></label></div>`;
+  body.innerHTML = `
+    <div class="group"><div class="label">Show on the live page</div><div class="glass list">
+      ${toggle("alarms", "Alarms", "Confirmed by the local AI – or every alarm when the AI is off or could not review it.")}
+      ${toggle("reviewing", "Reviewing", "Alarms the local AI is still looking at.")}
+      ${toggle("dismissed", "No alarm", "What the local AI rejected (rain, animals, shadows …).")}
+    </div></div>
+    <div class="group"><div class="label">Video and pictures</div><div class="glass list">
+      ${toggle("as_captured", "Only as set per camera", "Alarms of a camera set to video appear as soon as their video is ready, and not at all without one. Ring alarms are also shown with just a picture.")}
+    </div></div>
+    <div class="note small">This only changes the live page. All alarms, also those without a video, are under <b>Events</b>.</div>`;
+  const inputs = $$("[data-k]", body), kinds = ["alarms", "reviewing", "dismissed"];
+  const values = () => Object.fromEntries(inputs.map(el => [el.dataset.k, el.checked]));
+  const sync = () => { const v = values(); save.disabled = !kinds.some(k => v[k]) || inputs.every(el => el.checked === o[el.dataset.k]); };
+  inputs.forEach(el => { el.onchange = sync; });
+  save.onclick = async () => {
+    save.disabled = true;
+    try { await api("ui/latest", { method: "POST", body: values() }); sheet.close(); toast("Saved"); refresh(); }
+    catch (err) { save.disabled = false; toast("Saving failed: " + err.message); }
+  };
+}
 
 /* ================================================================== storage & export
    The same values as the Configuration tab of the app: saving here changes them there. */
@@ -1923,7 +1962,7 @@ async function aiGuide() {
 async function refresh() {
   try {
     await loadInfo();
-    if (VIEW === "live") { renderLive(); await Promise.all([loadEvents(12), loadOffers()]); renderLive(); }
+    if (VIEW === "live") { renderLive(); await Promise.all([loadLatest(), loadOffers()]); renderLive(); }
     else if (VIEW === "events") { await loadEvents(100); renderEvents(); }
     else if (VIEW === "settings") renderSettings();
     else if (VIEW === "timeline") await renderTimeline();

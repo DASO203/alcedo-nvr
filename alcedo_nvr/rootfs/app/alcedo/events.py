@@ -21,6 +21,7 @@ from .export import Exporter
 from .llm import LlmReviewer
 from .media import (
     Recorder,
+    Segment,
     build_clip,
     list_segments,
     scale_jpeg,
@@ -42,6 +43,8 @@ SERIES_INTERVAL = 1.0
 # end to be closed (copied streams cut segments at key frames only - a camera with
 # rare key frames writes segments much longer than segment_seconds)
 CLOSE_WAIT_SECONDS = 120
+# an alarm cut off by a restart: finished (video, export) when it is at most this old
+RECOVER_SECONDS = 3600
 SnapshotFn = Callable[[CameraConfig], Awaitable[bytes]]
 Publisher = Callable[[dict[str, Any]], None]
 
@@ -85,6 +88,51 @@ class Event:
             "archive": self.archive,
             "pruned": self.pruned,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Event:
+        """The event as saved by as_dict()."""
+        start = float(data["start"])
+        return cls(
+            id=data["id"],
+            camera=data["camera"],
+            trigger=data.get("trigger") or "",
+            start=start,
+            last_seen=float(data.get("end") or start),
+            labels=set(data.get("labels") or []),
+            end=data.get("end"),
+            state=data.get("state") or "active",
+            confirmed=data.get("confirmed"),
+            verdict=data.get("verdict"),
+            snapshot=data.get("snapshot_path"),
+            clip=data.get("clip_path"),
+            images=list(data.get("images") or []),
+            capture=data.get("capture") or "both",
+            exported=dict(data.get("exported") or {}),
+            archive=dict(data.get("archive") or {}),
+            pruned=bool(data.get("pruned")),
+        )
+
+
+def in_latest(event: dict[str, Any], cam: CameraConfig | None, rules: dict[str, bool]) -> bool:
+    """Whether "Latest events" on the live page shows this event (settings: ``latest``)."""
+    confirmed = event.get("confirmed")
+    if confirmed is None:
+        return rules["reviewing"]
+    if not confirmed:
+        return rules["dismissed"]
+    if not rules["alarms"]:
+        return False
+    if not rules["as_captured"] or event.get("clip_path"):
+        return True
+    # no video (yet): fine for Ring (its stream often starts too late) and for
+    # cameras that are not set to record any
+    if cam is not None and (cam.type == "ring" or cam.record == "off"):
+        return True
+    capture = cam.capture if cam is not None else event.get("capture", "both")
+    if capture == "video":
+        return False
+    return capture == "images" or event.get("state") == "done"  # both: wait for the video
 
 
 _UNSAFE_NAME = re.compile(r"[^\w\-]+")
@@ -280,6 +328,19 @@ class EventStore:
         async with self._lock:
             return await asyncio.to_thread(_q)
 
+    async def unfinished(self) -> list[dict[str, Any]]:
+        """Alarms still marked as running (right after a start: cut off by the restart)."""
+
+        def _q() -> list[dict[str, Any]]:
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE json_extract(data, '$.state') = 'active' "
+                "ORDER BY start"
+            )
+            return [json.loads(r[0]) for r in rows]
+
+        async with self._lock:
+            return await asyncio.to_thread(_q)
+
     async def delete(self, event_id: str) -> None:
         def _q() -> None:
             self._db.execute("DELETE FROM events WHERE id = ?", (event_id,))
@@ -338,6 +399,7 @@ class EventManager:
         self._snapshot = snapshot
         self._publish = publish
         self._active: dict[str, Event] = {}
+        self._open: dict[str, Event] = {}  # not finished yet (also: clip being built)
         self._tasks: set[asyncio.Task] = set()
         self.paused: set[str] = set()
         self.storage = Path(cfg.storage_path)
@@ -409,6 +471,7 @@ class EventManager:
             capture=cam.capture,
         )
         self._active[camera_id] = event
+        self._open[event.id] = event
         _LOGGER.info("Event %s started (%s: %s)", event.id, trigger, label)
         if cam.record == "on_demand" and cam.main_url and camera_id not in self._on_demand:
             # e.g. Ring: only stream while something happens (battery, rate limits)
@@ -561,23 +624,38 @@ class EventManager:
                     event.id,
                     why_no_clip(segments, clip_from, clip_to or time.time(), time.time()),
                 )
-            folder = self._event_dir(event)
-            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
-            target = await asyncio.to_thread(
-                unique_path, folder, file_stem(event.start, cam.name), ".mp4"
-            )
-            if await build_clip(chosen, target, clip_from, clip_to):
-                event.clip = str(target)
+            await self._build_clip(cam, event, chosen, clip_from, clip_to)
         if series is not None:
             await asyncio.wait({series}, timeout=30)
+        await self._deliver(event)
+
+    async def _build_clip(
+        self,
+        cam: CameraConfig,
+        event: Event,
+        chosen: list[Segment],
+        clip_from: float,
+        clip_to: float | None,
+    ) -> None:
+        folder = self._event_dir(event)
+        await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        target = await asyncio.to_thread(
+            unique_path, folder, file_stem(event.start, cam.name), ".mp4"
+        )
+        if await build_clip(chosen, target, clip_from, clip_to):
+            event.clip = str(target)
+
+    async def _deliver(self, event: Event) -> None:
+        """The alarm is complete: export it, save it and tell everyone."""
         event.state = "done"
         if event.confirmed or not self._cfg.export.only_confirmed:
             files = [Path(p) for p in export_files(event)]
-            event.exported = await self._exporter.export(cam.id, day_of(event.start), files)
+            event.exported = await self._exporter.export(event.camera, day_of(event.start), files)
         if self._archive is not None:
             data = await self._archive.after_export(event.as_dict())
             event.archive, event.pruned = data.get("archive") or {}, bool(data.get("pruned"))
         await self._store.save(event)
+        self._open.pop(event.id, None)
         _LOGGER.info("Event %s finished (clip: %s)", event.id, bool(event.clip))
         self._publish({"type": "event_end", "event": event.as_dict()})
 
@@ -593,11 +671,50 @@ class EventManager:
             if path:
                 await asyncio.to_thread(Path(path).unlink, True)
                 await asyncio.to_thread(Path(f"{path}{THUMB_SUFFIX}").unlink, True)
+        self._open.pop(event.id, None)
         await self._store.delete(event.id)
         event.snapshot, event.images, event.state = None, [], "done"
         _LOGGER.info("Event %s deleted: the AI found no alarm", event.id)
         # "event_end" so Home Assistant ends the active alarm; no files to hand on
         self._publish({"type": "event_end", "event": {**event.as_dict(), "removed": True}})
+
+    async def recover(self) -> None:
+        """After a start: finish the alarms the restart (e.g. saved settings) cut off.
+
+        They stayed "active" for good: no video, never exported, and "no alarm"
+        ones were not deleted. Call before the cameras can start new alarms.
+        """
+        for data in await self._store.unfinished():
+            if data.get("confirmed") is False and not self._cfg.keep_rejected:
+                await self._discard(Event.from_dict(data), None)
+                continue
+            if data.get("confirmed") is None:
+                data["confirmed"] = True  # never reviewed: counts as alarm, as without AI
+            cam = self._cams.get(data["camera"])
+            if cam is None or time.time() - data["start"] > RECOVER_SECONDS:
+                # its recording is gone; a missing export follows with the retention
+                await self._store.save_raw({**data, "state": "done"})
+                continue
+            event = Event.from_dict(data)
+            self._open[event.id] = event
+            self._spawn(self._finish_cut_off(cam, event), f"recover-{event.id}")
+
+    async def _finish_cut_off(self, cam: CameraConfig, event: Event) -> None:
+        """Video from what was recorded before (and after) the restart, then export."""
+        if event.end is None:
+            event.end = event.last_seen
+        if cam.record != "off" and not event.clip:
+            clip_from = event.start - self._cfg.pre_seconds
+            clip_to = event.end + self._cfg.post_seconds
+            if cam.record == "on_demand":  # the stream began late
+                clip_to = max(clip_to, event.start + ON_DEMAND_START_LIMIT + ON_DEMAND_MIN_SECONDS)
+            await asyncio.sleep(max(0.0, clip_to + self._cfg.segment_seconds + 2 - time.time()))
+            segments = await asyncio.to_thread(list_segments, self.segments_dir(cam.id))
+            chosen = await asyncio.to_thread(
+                select_segments, segments, clip_from, clip_to, include_last=True
+            )
+            await self._build_clip(cam, event, chosen, clip_from, clip_to)
+        await self._deliver(event)
 
     async def stop(self) -> None:
         for rec in self._on_demand.values():
@@ -605,3 +722,8 @@ class EventManager:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        for event in self._open.values():  # finished by recover() after the restart
+            event.state = "active"
+            if event.end is None:
+                event.end = event.last_seen
+            await self._store.save(event)

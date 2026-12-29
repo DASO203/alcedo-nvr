@@ -561,6 +561,7 @@ class AlcedoApp:
         await asyncio.to_thread(self._load_pictures)
         if not self.api.running:
             await self.api.start()
+        await self.events.recover()  # alarms cut off by the restart
         for cam in self.cfg.cameras:
             if not cam.enabled:
                 continue
