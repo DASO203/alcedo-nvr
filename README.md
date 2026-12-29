@@ -20,6 +20,24 @@ It runs as a Home Assistant **app** (formerly add-on) on the same machine – no
 | **alcedo-nvr** → *Alcedo AI* | optional built-in local AI (installed by Alcedo itself when chosen in the AI guide) | – |
 | [alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration) | the integration: entities, events, media browser, pCloud hand-over | Marketplace |
 
+## Screenshots
+
+<p align="center"><img src="docs/images/live.jpg" alt="Live view"><br>Live view</p>
+
+<table>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/event.jpg" alt="Alarm with video and AI description"><br>Alarm with video and AI description</td><td width="50%" align="center" valign="top"><img src="docs/images/events.jpg" alt="All alarms"><br>All alarms</td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/camera-settings.jpg" alt="Settings per camera"><br>Settings per camera</td><td width="50%" align="center" valign="top"><img src="docs/images/privacy-zones.jpg" alt="Privacy zones"><br>Privacy zones</td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/storage-export.jpg" alt="Storage and export"><br>Storage and export</td><td width="50%" align="center" valign="top"><img src="docs/images/latest-events.jpg" alt="Choose what the live page shows"><br>Choose what the live page shows</td></tr>
+</table>
+
+<p align="center"><img src="docs/images/timeline.jpg" alt="Timeline of all cameras"><br>Timeline of all cameras</p>
+
+<p align="center"><img src="docs/images/mobile.jpg" width="260" alt="On the phone"><br>On the phone</p>
+
+More pictures of the dashboard, timeline card and media browser: [alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration#screenshots).
+
+<sub>The interface is the real one (app 0.9.28, integration 0.9.7), with demo data and [public domain photos](docs/images/CREDITS.md) as camera pictures.</sub>
+
 ## Highlights
 
 - 📷 **Takes over cameras that already exist in Home Assistant** (Reolink integration, Generic camera / RTSP, ring-mqtt) – no second setup

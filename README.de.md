@@ -37,6 +37,24 @@ flowchart LR
 | **alcedo-nvr** (dieses) | die App: Aufnahme, Erkennung, KI, Export, Weboberfläche | Einstellungen → Apps → Repository hinzufügen |
 | [alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration) | die Integration: Entitäten, Events, Medien, pCloud-Übergabe | Marketplace |
 
+## Screenshots
+
+<p align="center"><img src="docs/images/live.jpg" alt="Live-Ansicht"><br>Live-Ansicht</p>
+
+<table>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/event.jpg" alt="Alarm mit Video und KI-Beschreibung"><br>Alarm mit Video und KI-Beschreibung</td><td width="50%" align="center" valign="top"><img src="docs/images/events.jpg" alt="Alle Alarme"><br>Alle Alarme</td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/camera-settings.jpg" alt="Einstellungen pro Kamera"><br>Einstellungen pro Kamera</td><td width="50%" align="center" valign="top"><img src="docs/images/privacy-zones.jpg" alt="Privatzonen"><br>Privatzonen</td></tr>
+<tr><td width="50%" align="center" valign="top"><img src="docs/images/storage-export.jpg" alt="Speicher und Export"><br>Speicher und Export</td><td width="50%" align="center" valign="top"><img src="docs/images/latest-events.jpg" alt="Auswahl, was die Live-Seite zeigt"><br>Auswahl, was die Live-Seite zeigt</td></tr>
+</table>
+
+<p align="center"><img src="docs/images/timeline.jpg" alt="Zeitverlauf aller Kameras"><br>Zeitverlauf aller Kameras</p>
+
+<p align="center"><img src="docs/images/mobile.jpg" width="260" alt="Auf dem Handy"><br>Auf dem Handy</p>
+
+Weitere Bilder von Dashboard, Zeitverlauf-Karte und Medien-Browser: [alcedo-nvr-integration](https://github.com/DASO203/alcedo-nvr-integration#screenshots).
+
+<sub>Die Oberfläche ist echt (App 0.9.28, Integration 0.9.7), gezeigt mit Demo-Daten und [gemeinfreien Fotos](docs/images/CREDITS.md) als Kamerabildern.</sub>
+
 ## Funktionen
 
 - 📷 **Übernimmt Kameras, die schon in Home Assistant sind** (Reolink-Integration, Generische Kamera/RTSP, ring-mqtt), ohne sie neu einzutragen.
